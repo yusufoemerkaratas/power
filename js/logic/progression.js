@@ -24,9 +24,11 @@ export const DEFAULT_SETTINGS = {
 // ---------------------------------------------------------------------------
 
 const BLOCKS = {
-  A1: { key: 'A1', label: '4–5 tekrar · RPE 7', topReps: 5, topRepsMin: 4, topRpe: 7, backoffSets: 3, backoffReps: 5, backoffRpe: '≤7' },
-  A2: { key: 'A2', label: '4–5 tekrar · RPE 8', topReps: 5, topRepsMin: 4, topRpe: 8, backoffSets: 3, backoffReps: 5, backoffRpe: '≤8' },
-  B:  { key: 'B',  label: '2–3 tekrar · RPE 8', topReps: 3, topRepsMin: 2, topRpe: 8, backoffSets: 3, backoffReps: 4, backoffRpe: '7–8' },
+  // backoffTarget: geri setlerin "dinç" RPE hedefi. Setler arası yorgunlukla son set ~1–1,5 RPE
+  // daha zor gelir, böylece son geri set bloğun sınırına (A1 ≤7, A2 ≤8, B 7–8) oturur.
+  A1: { key: 'A1', label: '5 tekrar · RPE 7', topReps: 5, topRepsMin: 4, topRpe: 7, backoffSets: 3, backoffReps: 5, backoffTarget: 6, backoffRpe: '≤7' },
+  A2: { key: 'A2', label: '5 tekrar · RPE 8', topReps: 5, topRepsMin: 4, topRpe: 8, backoffSets: 3, backoffReps: 5, backoffTarget: 6.5, backoffRpe: '≤8' },
+  B:  { key: 'B',  label: '3 tekrar · RPE 8', topReps: 3, topRepsMin: 2, topRpe: 8, backoffSets: 3, backoffReps: 4, backoffTarget: 6.5, backoffRpe: '7–8' },
   D:  { key: 'D',  label: 'Hafif hafta', deload: true, sets: 2, reps: 4, rpe: 6 },
 };
 
@@ -181,16 +183,40 @@ export function planMain(lift, state, week, s) {
     reason = 'Başlangıç ağırlığı (5RM) girilmedi.';
   }
 
-  const drop = state?.backoffDrop ?? s.backoffDrop;
+  const drop = backoffDropFor(block, !!state?.backoffHard);
   const back = top ? roundDown(top * (1 - drop), step) : null;
   const sets = [{ kind: 'top', weight: top, reps: block.topReps, rpe: block.topRpe }];
   for (let i = 0; i < block.backoffSets; i++) sets.push({ kind: 'backoff', weight: back, reps: block.backoffReps, rpe: null });
   return { block, deload: false, topWeight: top, backoffDrop: drop, sets, reason };
 }
 
+/**
+ * Geri set düşüş oranı (top set'e göre), RPE tablosundan:
+ *   oran = %1RM(geri tekrar @ geri RPE) / %1RM(top tekrar @ top RPE)
+ * A1: 5@6 / 5@7 → ~%3 · A2: 5@6,5 / 5@8 → ~%4,6 · B: 4@6,5 / 3@8 → ~%7,4
+ * Önceki hafta son geri set RPE ≥ 9 geldiyse (hard) ek %5 düşüş.
+ */
+export function backoffDropFor(block, hard = false) {
+  const ratio = percentOf1RM(block.backoffReps, block.backoffTarget) / percentOf1RM(block.topReps, block.topRpe);
+  return 1 - Math.min(1, ratio) * (hard ? 0.95 : 1);
+}
+
 /** Geri set ağırlığı (antrenman sırasında top set değişirse canlı hesap için). */
 export function backoffWeight(lift, topWeight, drop, s) {
   return roundDown(topWeight * (1 - drop), mainStep(lift, s));
+}
+
+/**
+ * Canlı geri set: top set yapılıp RPE girilince, o günün gerçek e1RM'inden hesaplanır.
+ * Kötü günde geri setler kendiliğinden hafifler, iyi günde ağırlaşır. Top set'i geçemez.
+ */
+export function backoffFromTop(lift, top, week, hard, s) {
+  const block = blockFor(week);
+  if (block.deload || !top || !(top.weight > 0) || !(top.reps > 0) || top.rpe == null) return null;
+  const one = e1rm(top.weight, top.reps, top.formBreak ? 10 : top.rpe);
+  if (!one) return null;
+  const w = one * percentOf1RM(block.backoffReps, block.backoffTarget) * (hard ? 0.95 : 1);
+  return roundDown(Math.min(w, top.weight), mainStep(lift, s));
 }
 
 /**
@@ -247,15 +273,11 @@ export function progressMain(lift, state, week, perf, s) {
   }
   next = round2(next);
 
-  // Geri set düşüş oranı: son geri set RPE ≥ 9 ise artır, değilse varsayılana dön.
+  // Geri setler: son geri set RPE ≥ 9 geldiyse gelecek hafta ek %5 hafiflet; değilse normale dön.
   const backs = (perf.backoffs || []).filter((b) => b && b.rpe != null);
   const lastBack = backs[backs.length - 1];
-  let backoffDrop = s.backoffDrop;
-  let backNote = '';
-  if (lastBack && lastBack.rpe >= 9) {
-    backoffDrop = s.backoffDropHigh;
-    backNote = ` Son geri set RPE ${fmtKg(lastBack.rpe)} → geri set düşüşü %${fmtKg(backoffDrop * 100)}.`;
-  }
+  const backoffHard = !!(lastBack && lastBack.rpe >= 9);
+  const backNote = backoffHard ? ` Son geri set RPE ${fmtKg(lastBack.rpe)} → gelecek hafta geri setler %5 daha hafif.` : '';
 
   // e1RM: form bozulduysa RPE 10 kabul edilir.
   const one = e1rm(w, top.reps, top.formBreak ? 10 : top.rpe);
@@ -270,7 +292,7 @@ export function progressMain(lift, state, week, perf, s) {
       lastE1rm: one ? round2(one) : prev.lastE1rm ?? null,
       forWeek: week,
       weight: next,
-      backoffDrop,
+      backoffHard,
       stallCount,
       reason: summary,
     },
@@ -305,7 +327,8 @@ export function planDouble(ex, state, week) {
  * - Aralıklı (örn. 8–12): tüm setler üst sınırda VE son set RPE ≤ eşik → artır, tekrar hedefi alt sınır.
  *   Eşik = hareketin RPE hedefinin üst ucu (çoğunda 8; "RPE 8–9" olanlarda 9).
  *   Son set aralığın altında kaldıysa → bir adım azalt. Aksi halde aynı ağırlık, +1 tekrar hedefle.
- * - Sabit tekrarlı (örn. 3 × 5): tüm setlerde hedef tekrar yapıldı VE son set RPE hedefin altında → artır.
+ * - Sabit tekrarlı (örn. 3 × 5): tüm setlerde hedef tekrar yapıldı VE son set RPE ≤ hedef → artır
+ *   (ana hareketlerdeki "hedefte → normal artış" ile tutarlı; hedefin üstü → aynı, tükeniş → bir adım azalt).
  * - RPE girilmediyse artış yok (güvenli taraf).
  * - Dirsek ağrısı eşiğin üstündeyse artış yok.
  * sets: tamamlanan setler [{weight, reps, rpe}]
@@ -335,8 +358,9 @@ export function progressDouble(ex, state, week, sets, step, s, elbowPain = 0) {
     const allHit = done.every((x) => x.reps >= ex.repMin);
     if (!allHit) why = `Hedef ${ex.repMin} tekrar tüm setlerde tutmadı → aynı ağırlık`;
     else if (last.rpe == null) why = 'RPE girilmedi → aynı ağırlık';
-    else if (last.rpe < rpeLow) { next = w + step; why = `${cap(lastTxt)}, hedef RPE ${rpeLow} altında → artış`; }
-    else why = `${cap(lastTxt)}, hedef RPE ${rpeLow} → aynı ağırlık`;
+    else if (last.rpe >= 10) { next = Math.max(0, w - step); why = `${cap(lastTxt)} (tükeniş) → bir adım azalt`; }
+    else if (last.rpe <= rpeLow) { next = w + step; why = `${cap(lastTxt)}, hedef RPE ${rpeLow} → artış`; }
+    else why = `${cap(lastTxt)}, hedef RPE ${rpeLow} üstünde → aynı ağırlık`;
   } else {
     const allTop = done.every((x) => x.reps >= ex.repMax);
     if (allTop && last.rpe != null && last.rpe <= rpeHigh) {

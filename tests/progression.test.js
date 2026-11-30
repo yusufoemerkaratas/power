@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DEFAULT_SETTINGS as S, blockFor, initMainState, recalibrateMain, planMain, progressMain, classifyTopSet,
+  DEFAULT_SETTINGS as S, blockFor, initMainState, recalibrateMain, planMain, backoffFromTop, backoffDropFor, progressMain, classifyTopSet,
   progressDouble, planDouble, advancePosition, mainIncrements, exerciseStep, bestE1rm, backoffWeight,
 } from '../js/logic/progression.js';
 
@@ -27,12 +27,33 @@ test('Başlangıç sağlama testi: 1. hafta ≈ 5RM\'in %90\'ı civarı', () => 
   assert.equal(planMain('squat', initMainState(100), 1, S).topWeight, 90); // 91,07 → 90
 });
 
-test('Plan: top + 3 geri set, varsayılan %10 düşüş, aşağı yuvarlama', () => {
+test('Plan: top + 3 geri set; geri set RPE hedefinden, aşağı yuvarlama', () => {
   const plan = planMain('squat', initMainState(100), 1, S);
   assert.equal(plan.sets.length, 4);
   assert.equal(plan.sets[0].kind, 'top');
-  assert.equal(plan.sets[1].weight, 80); // 90 × 0.9 = 81 → 80
+  // A1: 5@6 / 5@7 = 0,762 / 0,786 → %3,05 düşüş; 90 × 0,9695 = 87,25 → 85
+  assert.equal(plan.sets[1].weight, 85);
   assert.equal(backoffWeight('squat', 100, 0.1, S), 90);
+});
+
+test('Geri set düşüş oranları (RPE tablosundan)', () => {
+  const r = (w) => Math.round(backoffDropFor(blockFor(w)) * 1000) / 10;
+  assert.equal(r(1), 3.1);  // A1
+  assert.equal(r(3), 4.6);  // A2
+  assert.equal(r(5), 7.4);  // B
+  assert.ok(backoffDropFor(blockFor(5), true) > backoffDropFor(blockFor(5)));
+});
+
+test('Canlı geri set: o günkü top set performansından', () => {
+  // 100 × 5 @ 8 → e1RM 123,3 → 5 @ 6,5 = %77,4 → 95,4 → 95
+  assert.equal(backoffFromTop('squat', { weight: 100, reps: 5, rpe: 8 }, 3, false, S), 95);
+  // Zor gün: aynı top set RPE 9 → e1RM 119,5 × 0,774 = 92,47 → 90
+  assert.equal(backoffFromTop('squat', { weight: 100, reps: 5, rpe: 9 }, 3, false, S), 90);
+  // Form bozuldu → RPE 10 kabul
+  assert.equal(backoffFromTop('squat', { weight: 100, reps: 5, rpe: 7, formBreak: true }, 3, false, S), 87.5);
+  // Top set'i geçemez; RPE yoksa hesap yok
+  assert.ok(backoffFromTop('squat', { weight: 100, reps: 5, rpe: 6 }, 1, false, S) <= 100);
+  assert.equal(backoffFromTop('squat', { weight: 100, reps: 5, rpe: null }, 3, false, S), null);
 });
 
 test('Top set sınıflandırması ve yarım RPE kuralı', () => {
@@ -81,13 +102,14 @@ test('Dirsek ağrısı > 3 → artış yok', () => {
   assert.equal(run('bench', 3, { weight: 80, reps: 5, rpe: 7 }, S, { elbowPain: 3 }).state.weight, 82.5);
 });
 
-test('Geri set düşüşü: son geri set RPE ≥ 9 → %12,5, sonra varsayılana döner', () => {
-  const hi = run('squat', 3, { weight: 100, reps: 5, rpe: 8 }, S, { backoffs: [{ weight: 90, reps: 5, rpe: 8 }, { weight: 90, reps: 5, rpe: 9 }] });
-  assert.equal(hi.state.backoffDrop, 0.125);
-  const plan = planMain('squat', hi.state, 4, S);
-  assert.equal(plan.sets[1].weight, 87.5); // 102.5 × 0.875 = 89.69 → 87.5
-  const lo = run('squat', 4, { weight: 102.5, reps: 5, rpe: 8 }, S, { backoffs: [{ weight: 87.5, reps: 5, rpe: 7 }] });
-  assert.equal(lo.state.backoffDrop, 0.1);
+test('Geri setler: son geri set RPE ≥ 9 → gelecek hafta ek %5 hafif, sonra normale döner', () => {
+  const hi = run('squat', 3, { weight: 100, reps: 5, rpe: 8 }, S, { backoffs: [{ weight: 95, reps: 5, rpe: 8 }, { weight: 95, reps: 5, rpe: 9 }] });
+  assert.equal(hi.state.backoffHard, true);
+  // 102,5 × 0,9544 × 0,95 = 92,9 → 92,5 (normalde 97,8 → 97,5)
+  assert.equal(planMain('squat', hi.state, 4, S).sets[1].weight, 92.5);
+  const lo = run('squat', 4, { weight: 102.5, reps: 5, rpe: 8 }, S, { backoffs: [{ weight: 92.5, reps: 5, rpe: 7 }] });
+  assert.equal(lo.state.backoffHard, false);
+  assert.equal(planMain('squat', lo.state, 4, S).sets[1].weight, 100); // 105 × 0,9544 = 100,2 → 100
 });
 
 test('Aynı blokta sonraki hafta kayıtlı ağırlığı kullanır', () => {
@@ -189,9 +211,11 @@ test('Çift ilerleme: RPE girilmediyse artış yok', () => {
   assert.equal(r.state.weight, 100);
 });
 
-test('Sabit tekrar (3 × 5): RPE hedefin altındaysa artır', () => {
+test('Sabit tekrar (3 × 5): RPE ≤ hedef → artır, üstü → aynı, tükeniş → azalt', () => {
   assert.equal(progressDouble(pause, null, 3, sets(80, [5, 5, 5], 6.5), 2.5, S).state.weight, 82.5);
-  assert.equal(progressDouble(pause, null, 3, sets(80, [5, 5, 5], 7), 2.5, S).state.weight, 80);
+  assert.equal(progressDouble(pause, null, 3, sets(80, [5, 5, 5], 7), 2.5, S).state.weight, 82.5);
+  assert.equal(progressDouble(pause, null, 3, sets(80, [5, 5, 5], 7.5), 2.5, S).state.weight, 80);
+  assert.equal(progressDouble(pause, null, 3, sets(80, [5, 5, 5], 10), 2.5, S).state.weight, 77.5);
   assert.equal(progressDouble(pause, null, 3, sets(80, [5, 5, 4], 6), 2.5, S).state.weight, 80);
 });
 

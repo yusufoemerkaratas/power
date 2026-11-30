@@ -1,7 +1,7 @@
 // Arayüz katmanı. Hesaplamaların tamamı js/logic/ altındaki saf fonksiyonlarda.
 import {
   blockFor, planMain, progressMain, planDouble, progressDouble, initMainState, advancePosition,
-  nextWeek, nextBlockStart, recalibrateMain, exerciseStep, mainStep, backoffWeight, bestE1rm, CYCLE_WEEKS,
+  nextWeek, nextBlockStart, recalibrateMain, backoffFromTop, exerciseStep, mainStep, backoffWeight, bestE1rm, CYCLE_WEEKS,
 } from './logic/progression.js';
 import { rirLabel } from './logic/rpe.js';
 import { fmtKg, round2 } from './logic/rounding.js';
@@ -127,7 +127,7 @@ function prescription(ex, plan) {
   if (ex.type === 'main') {
     const b = plan.block;
     if (b.deload) return `Hafif hafta · ${b.sets} × ${b.reps} @ RPE ${b.rpe}`;
-    return `Top 1 × ${b.topRepsMin}–${b.topReps} @ RPE ${b.topRpe} · Geri ${b.backoffSets} × ${b.backoffReps} (−%${fmtKg(plan.backoffDrop * 100)}, RPE ${b.backoffRpe})`;
+    return `Top 1 × ${b.topReps} @ RPE ${b.topRpe} · Geri ${b.backoffSets} × ${b.backoffReps} @ RPE ${b.backoffRpe} (top set'e göre ayarlanır)`;
   }
   const reps = ex.repMin === ex.repMax ? `${ex.repMin}` : `${ex.repMin}–${ex.repMax}`;
   const rpe = ex.type === 'light' ? 'hafif' : ex.rpe ? `RPE ${ex.rpe[0] === ex.rpe[1] ? ex.rpe[0] : ex.rpe.join('–')}` : '';
@@ -881,8 +881,6 @@ function renderSettings() {
         <label class="field"><span>Dumbbell (kg)</span><input name="dumbbellStep" inputmode="decimal" value="${fmtKg(s.dumbbellStep)}"></label>
         <label class="field"><span>Makine (kg)</span><input name="machineStep" inputmode="decimal" value="${fmtKg(s.machineStep)}"></label>
         <label class="field"><span>Kablo (kg)</span><input name="cableStep" inputmode="decimal" value="${fmtKg(s.cableStep)}"></label>
-        <label class="field"><span>Geri set düşüşü (%)</span><input name="backoffDrop" inputmode="decimal" value="${fmtKg(s.backoffDrop * 100)}"></label>
-        <label class="field"><span>Geri set RPE ≥ 9 ise (%)</span><input name="backoffDropHigh" inputmode="decimal" value="${fmtKg(s.backoffDropHigh * 100)}"></label>
       </div>
       <details><summary>Hareket bazında artış adımı</summary>
         <p class="muted small">Boş bırakırsan ekipman varsayılanı kullanılır.</p>
@@ -950,9 +948,6 @@ function saveSettings(form) {
     const v = num(f.get(k));
     if (v > 0) s[k] = v;
   }
-  const pct = (v) => Math.round(v * 100) / 10000;
-  const bd = num(f.get('backoffDrop')); if (bd > 0 && bd < 50) s.backoffDrop = pct(bd);
-  const bh = num(f.get('backoffDropHigh')); if (bh > 0 && bh < 50) s.backoffDropHigh = pct(bh);
   s.benchMicroplates = !!f.get('benchMicroplates');
   s.timer = !!f.get('timer');
   s.elbowTracking = !!f.get('elbowTracking');
@@ -1309,7 +1304,9 @@ function syncBackoffs(e) {
   if (ex.type !== 'main' || e.backoffDrop == null) return;
   const top = e.sets.find((x) => x.kind === 'top');
   if (!top || !(top.weight > 0)) return;
-  const bw = backoffWeight(ex.lift, top.weight, e.backoffDrop, S());
+  // Top set yapıldıysa (RPE girildiyse) o günün gerçek performansından, yoksa plandaki orandan
+  const live = top.done ? backoffFromTop(ex.lift, top, data.draft.pos.week, !!data.exState[ex.id]?.backoffHard, S()) : null;
+  const bw = live ?? backoffWeight(ex.lift, top.weight, e.backoffDrop, S());
   e.sets.forEach((x) => { if (x.kind === 'backoff' && !x.done && !x.manual) x.weight = bw; });
 }
 
@@ -1452,6 +1449,7 @@ app.addEventListener('click', (ev) => {
     s.rpe = a === 'rpe' ? Number(btn.dataset.v) : null;
     const wasDone = s.done;
     s.done = true;
+    if (s.kind === 'top') syncBackoffs(e);
     e.openSi = null;
     if (!wasDone) startTimer(restFor(e.def));
     return afterSave(ei);
@@ -1460,6 +1458,7 @@ app.addEventListener('click', (ev) => {
     s.rpe = null;
   } else if (a === 'form') {
     s.formBreak = !s.formBreak;
+    if (s.kind === 'top') syncBackoffs(e);
   } else return;
   persist();
   rerenderExercise(ei);
