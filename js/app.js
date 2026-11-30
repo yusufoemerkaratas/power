@@ -10,6 +10,7 @@ import * as store from './storage.js';
 import * as sync from './sync.js';
 import * as bw from './logic/bodyweight.js';
 import { mergeData, sameContent } from './logic/merge.js';
+import { daysBetween, gapAdjust, upcomingWeeks, projectMain, isNewRecord } from './logic/schedule.js';
 
 const RPES = [6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10];
 const LIFT_NAMES = { squat: 'Squat', bench: 'Bench press', deadlift: 'Deadlift' };
@@ -86,9 +87,40 @@ function isHidden(ex, pos) {
   return ex.minWeek && pos.cycle === 1 && pos.week < ex.minWeek;
 }
 
-function planFor(ex, week) {
+function basePlan(ex, week) {
   if (ex.type === 'main') return planMain(ex.lift, mainStateFor(ex), week, S());
   return planDouble(ex, data.exState[ex.id], week);
+}
+
+/** Hareketin en son yapıldığı antrenman: { date, weight } (top set veya son setin ağırlığı). */
+function lastPerformance(id) {
+  for (let i = data.sessions.length - 1; i >= 0; i--) {
+    const e = data.sessions[i].exercises.find((x) => x.id === id && x.sets.length);
+    if (e) {
+      const top = e.sets.find((x) => x.kind === 'top');
+      const ss = data.sessions[i];
+      return { date: ss.date, cycle: ss.cycle, week: ss.week, weight: top ? top.weight : e.sets[e.sets.length - 1].weight };
+    }
+  }
+  return null;
+}
+
+/** Plan + kaçırılan antrenman düzeltmesi (uzun aradan sonra ağırlığı güvenli tarafa çeker). */
+function planFor(ex, week) {
+  const plan = basePlan(ex, week);
+  const last = lastPerformance(ex.id);
+  const first = plan.sets[0];
+  if (!last || first?.weight == null || ex.type === 'light') return plan;
+  const adj = gapAdjust({ daysSince: daysBetween(last.date), planned: first.weight, lastWeight: last.weight, step: stepFor(ex) });
+  if (adj.level === 'none') return plan;
+  for (const x of plan.sets) {
+    if (x.kind === 'backoff') x.weight = backoffWeight(ex.lift, adj.weight, plan.backoffDrop ?? S().backoffDrop, S());
+    else x.weight = adj.weight;
+  }
+  if (plan.topWeight != null) plan.topWeight = adj.weight;
+  plan.reason = `${adj.note} Normal plan: ${plan.reason || ''}`.trim();
+  plan.gap = adj;
+  return plan;
 }
 
 function prescription(ex, plan) {
@@ -194,6 +226,7 @@ function renderHome() {
     <button class="tile" data-action="go" data-view="history"><span class="tile-ico" aria-hidden="true">📈</span><b>Geçmiş</b><span class="muted small">Ağırlıklar ve grafik</span></button>
     <button class="tile" data-action="go" data-view="settings"><span class="tile-ico" aria-hidden="true">⚙️</span><b>Ayarlar</b><span class="muted small">${syncOn ? 'Yedek: GitHub açık' : 'Yedekleme, başlangıç ağırlıkları'}</span></button>
   </nav>
+  ${renderGapCard()}
   ${renderBodyweightCard()}
   ${stalls.map((e) => `
   <section class="card warn" role="status">
@@ -388,7 +421,15 @@ function finishWorkout() {
     let summary;
     let next;
     let stalled = false;
+    let record = null;
     if (ex.type === 'main') {
+      const prevBest = data.sessions.reduce((m, ss) => {
+        const pe = ss.exercises.find((x) => x.id === ex.id);
+        const v = pe ? bestE1rm(pe.sets) : null;
+        return v != null && v > m ? v : m;
+      }, 0);
+      const cur = bestE1rm(done);
+      if (isNewRecord(prevBest, cur)) record = { cur, prev: prevBest };
       const prev = mainStateFor(ex);
       const r = progressMain(ex.lift, prev, week, {
         top: done.find((s) => s.kind === 'top'),
@@ -401,14 +442,14 @@ function finishWorkout() {
       const nw = nextWeek(week);
       const np = planMain(ex.lift, r.state, nw, S());
       next = np.topWeight != null ? `Hafta ${nw}: ${np.deload ? `${np.sets.length} × ${np.sets[0].reps}` : `top ${np.sets[0].reps}`} @ ${fmtKg(np.topWeight)} kg${np.deload ? '' : `, geri ${fmtKg(np.sets[1].weight)} kg`}` : null;
-      if (np.reason && !np.reason.includes(r.summary)) summary = `${np.reason} (Bu haftanın değerlendirmesi: ${r.summary})`;
+      if (np.reason && !np.reason.includes(r.summary)) summary = `Bu hafta: ${r.summary} Gelecek hafta: ${np.reason}`;
     } else {
       const r = progressDouble(ex, data.exState[ex.id], week, done.filter((s) => s.kind === 'work'), stepFor(ex), S(), e.elbowPain);
       data.exState[ex.id] = r.state;
       summary = r.summary;
       next = r.state.weight != null ? `Sonraki: ${fmtKg(r.state.weight)} kg × ${r.state.targetReps}` : null;
     }
-    results.push({ name: ex.name, summary, next, stalled });
+    results.push({ name: ex.name, summary, next, stalled, record });
     sessionEx.push({ id: ex.id, name: ex.name, type: ex.type, lift: ex.lift, sets: done, elbowPain: e.elbowPain, summary });
   }
 
@@ -438,12 +479,48 @@ function renderSummary() {
     <h2>${esc(r.name)}</h2>
     ${r.next ? `<p class="next">${esc(r.next)}</p>` : ''}
     <p class="muted small">${esc(r.summary)}</p>
+    ${r.record ? `<p class="record">🏆 Yeni e1RM rekoru: <b>${fmtKg(r.record.cur)} kg</b> <span class="muted small">(önceki ${fmtKg(r.record.prev)} kg)</span></p>` : ''}
     ${r.stalled ? '<p class="warn-text">2 haftadır ilerleme yok: sonraki bloğa veya hafif haftaya geçmeyi düşün (ana ekrandan).</p>' : ''}
   </section>`).join('')}
   <div class="pad stack">
     <button class="btn primary big" data-action="home">Ana sayfa</button>
     ${data.lastUndo ? '<button class="btn ghost" data-action="undo">Bir hata mı var? Antrenmanı geri al ve düzelt</button>' : ''}
   </div>`;
+}
+
+/** Takvim: önümüzdeki 9 haftanın tarihi ve ana hareketlerin tahmini top set'leri. */
+function renderForecast() {
+  if (!hasStart()) return '';
+  const pos = data.position;
+  const weeks = upcomingWeeks(pos, CYCLE_WEEKS);
+  const days = program().days;
+  const mains = uniqueExercises(program()).filter((e) => e.type === 'main');
+  const fmtD = (d) => d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' });
+  const cols = mains.map((ex) => {
+    const dayIdx = days.findIndex((d) => d.exercises.some((x) => x.id === ex.id));
+    const doneThisWeek = dayIdx < pos.day;
+    const st = mainStateFor(ex);
+    const proj = projectMain(ex.lift, st, doneThisWeek ? nextWeek(pos.week) : pos.week, S(), doneThisWeek ? CYCLE_WEEKS - 1 : CYCLE_WEEKS);
+    const last = lastPerformance(ex.id);
+    return weeks.map((_, i) => {
+      if (doneThisWeek && i === 0) return last && last.cycle === pos.cycle && last.week === pos.week ? `✓ ${fmtKg(last.weight)}` : '<span class="muted">atlandı</span>';
+      const x = proj[doneThisWeek ? i - 1 : i];
+      if (!x || x.weight == null) return '–';
+      return x.deload ? `${fmtKg(x.weight)} <small>2×${x.reps}</small>` : `${fmtKg(x.weight)} <small>×${x.reps}</small>`;
+    });
+  });
+  return `
+  <section class="card">
+    <h2>Takvim ve tahmini ağırlıklar</h2>
+    <p class="muted small">Haftada 4 gün varsayımıyla tarihler ve top set'ler (kg × tekrar). Her hafta hedef RPE'yi tutarsan böyle ilerler; gerçek ağırlıklar senin RPE'ne göre her antrenmandan sonra yeniden hesaplanır.</p>
+    <div class="tbl-wrap"><table class="tbl forecast">
+      <tr><th>Hafta</th>${mains.map((m) => `<th>${esc(m.name.replace(' press', ''))}</th>`).join('')}</tr>
+      ${weeks.map((w, i) => `<tr class="${i === 0 ? 'cur' : ''} ${blockFor(w.week).deload ? 'deload' : ''}">
+        <td><b>${w.cycle !== pos.cycle ? `D${w.cycle} ` : ''}H${w.week}</b><br><span class="muted small">${fmtD(w.start)}</span></td>
+        ${cols.map((c) => `<td class="num">${c[i]}</td>`).join('')}</tr>`).join('')}
+    </table></div>
+    <p class="muted small">Gün kaçırırsan sorun yok: sıra kayar. Bir hareketi uzun süre yapmazsan ilk dönüşte ağırlık otomatik düşürülür (11–17 gün: artış yok · 18–31 gün: −%5 · 32+ gün: −%10).</p>
+  </section>`;
 }
 
 function renderProgram() {
@@ -487,6 +564,8 @@ function renderProgram() {
     <table class="rpe"><tr><th>RPE</th><th>Kalan tekrar</th></tr>
       <tr><td>10</td><td>0 (tükeniş)</td></tr><tr><td>9</td><td>1</td></tr><tr><td>8</td><td>2</td></tr><tr><td>7</td><td>3</td></tr><tr><td>6</td><td>4+</td></tr></table>
   </details>
+
+  ${renderForecast()}
 
   <section class="card">
     <h2>9 haftalık döngü</h2>
@@ -635,6 +714,21 @@ function renderHistory() {
 // ---------------------------------------------------------------------------
 // Vücut ağırlığı (ana sayfa kartı)
 // ---------------------------------------------------------------------------
+function renderGapCard() {
+  const last = data.sessions[data.sessions.length - 1];
+  if (!last || data.draft) return '';
+  const days = daysBetween(last.date);
+  if (days < 18) return '';
+  const restart = days >= 32;
+  return `
+  <section class="card warn" role="status">
+    <h2>${days} gündür antrenman yok</h2>
+    <p class="small">Sorun değil. Ağırlıklar otomatik ayarlandı: ${restart ? 'her hareket geçen seferkinin %10 altından başlayacak.' : 'her hareket geçen seferkinin %5 altından başlayacak.'}
+    ${restart ? ' Uzun aradan sonra döngüyü 1. haftadan başlatman daha iyi olur.' : ''}</p>
+    ${restart && data.position.week !== 1 ? '<button class="btn" data-action="jump" data-week="1">Döngüyü 1. haftadan başlat</button>' : ''}
+  </section>`;
+}
+
 function renderBodyweightCard() {
   const xs = bw.normalize(data.bodyweight);
   const last = xs[xs.length - 1];

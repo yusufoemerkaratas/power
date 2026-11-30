@@ -55,6 +55,13 @@ Blok değiştiğinde (H3, H5, yeni döngü, elle hafta atlama) ağırlık son to
 **Sabit tekrarlı (duraklamalı squat 3 × 5):** tüm setler tamam ve son set RPE hedefin altındaysa artır.
 **Hafif hafta:** tüm hareketlerde set sayısı yarıya, yardımcılarda ağırlık aynı, ilerleme hesaplanmaz.
 
+**Kaçırılan antrenmanlar** (`js/logic/schedule.js`): sıra takvime bağlı değil, birkaç gün kayma sorun değil. Bir hareketin son yapılışından bu yana:
+≤ 10 gün → normal · 11–17 gün → artış yok (geçen seferki ağırlık) · 18–31 gün → %5 altı · 32+ gün → %10 altı ve döngüyü baştan başlatma önerisi.
+Dayanak: 2–3 haftaya kadar kuvvet büyük ölçüde korunur (Mujika & Padilla 2000; McMaster ve ark. 2013); kalori açığı nedeniyle eşikler temkinli. Düzeltme yalnızca aşağı yönlü.
+
+**Takvim ve tahmin:** Program sekmesinde önümüzdeki 9 haftanın tarihleri ve "her hafta hedef RPE tutulursa" varsayımıyla tahmini top set'ler.
+**e1RM rekoru:** Ana harekette önceki en iyi e1RM'den ≥ 0,5 kg yüksekse antrenman sonunda gösterilir. Gerçek 1RM denemesi programda yok (bilerek).
+
 **Yuvarlama:** her zaman aşağı. Halter 2,5 kg (bench için 1,25 kg seçeneği), dumbbell/makine/kablo adımları ayarlardan; hareket bazında da ayarlanabilir.
 
 ## Yerelde çalıştırma

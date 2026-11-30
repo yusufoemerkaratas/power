@@ -316,3 +316,11 @@ body.locked .tabbar { display: none; }
 .lock .warn-text { margin-top: 12px; }
 .restore summary { color: var(--accent); }
 .restore form { margin-top: 10px; }
+
+.record { margin: 6px 0; padding: 8px 10px; border-radius: 10px; background: var(--ok-soft); }
+.tbl-wrap { overflow-x: auto; }
+.forecast td, .forecast th { text-align: center; padding: 6px 4px; }
+.forecast td:first-child, .forecast th:first-child { text-align: left; }
+.forecast tr.cur td { background: var(--accent-soft); }
+.forecast tr.deload td { color: var(--text-2); }
+.forecast small { color: var(--text-2); }
