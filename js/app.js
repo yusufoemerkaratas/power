@@ -7,6 +7,7 @@ import { rirLabel } from './logic/rpe.js';
 import { fmtKg, round2 } from './logic/rounding.js';
 import { validateProgram, uniqueExercises } from './logic/program.js';
 import * as store from './storage.js';
+import * as sync from './sync.js';
 
 const RPES = [6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10];
 const LIFT_NAMES = { squat: 'Squat', bench: 'Bench press', deadlift: 'Deadlift' };
@@ -121,6 +122,7 @@ function renderSetup() {
           <input name="${l}" inputmode="decimal" autocomplete="off" required value="${f[l] ?? ''}" placeholder="kg"></label>`).join('')}
       <button class="btn primary big" type="submit">Başla</button>
     </form>
+    <p class="muted small center pad">Daha önce kullandın mı? <button class="linkbtn inline" data-action="go" data-view="settings">GitHub'dan veya yedekten geri yükle</button></p>
   </section>`;
 }
 
@@ -381,6 +383,7 @@ function finishWorkout() {
   data.draft = null;
   persist();
   stopTimer();
+  autoSync();
   lastSummary = { title: d.title, results };
   view = 'summary';
   render();
@@ -614,8 +617,10 @@ function renderSettings() {
     </form>
   </section>
 
+  ${renderSyncCard()}
+
   <section class="card stack">
-    <h2>Yedekleme</h2>
+    <h2>Yedekleme (dosya)</h2>
     <p class="muted small">Veriler yalnızca bu tarayıcıda saklanır. Düzenli olarak yedek al.</p>
     <button class="btn" data-action="export">JSON yedeği indir</button>
     <label class="btn file">JSON yedeği yükle<input type="file" accept="application/json,.json" data-action="import" hidden></label>
@@ -676,6 +681,98 @@ function saveSettings(form) {
   persist();
   toast('Ayarlar kaydedildi');
   render();
+}
+
+
+// ---------------------------------------------------------------------------
+// GitHub senkronizasyonu
+// ---------------------------------------------------------------------------
+function renderSyncCard() {
+  const c = sync.loadSyncConfig();
+  if (!c) {
+    return `
+  <section class="card stack" id="sync">
+    <h2>GitHub ile otomatik yedek</h2>
+    <p class="muted small">Her antrenmandan sonra verilerin özel (private) GitHub depona kaydedilir. Telefon değişse de kaybolmaz.</p>
+    <label class="field"><span>Depo (kullanıcı/depo)</span><input id="sync-repo" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="kullanici/power-data"></label>
+    <label class="field"><span>Token</span><input id="sync-token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_..."></label>
+    <button class="btn primary" data-action="sync-connect">Bağlan</button>
+    <details><summary>Nasıl kurulur? (bir kere, 3 dakika)</summary>
+      <ol class="steps small">
+        <li><a href="https://github.com/new" target="_blank" rel="noopener">github.com/new</a> → isim: <code>power-data</code> → <b>Private</b> seç → <b>Add a README</b> işaretle → Create.</li>
+        <li><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Yeni token sayfası</a> (Fine-grained token):
+          <ul>
+            <li>Token name: <code>powerbuilding</code>, Expiration: <b>1 year</b> (veya istediğin süre)</li>
+            <li>Repository access: <b>Only select repositories</b> → <code>power-data</code></li>
+            <li>Permissions → Repository permissions → <b>Contents: Read and write</b></li>
+            <li>Generate token → çıkan <code>github_pat_...</code> metnini kopyala</li>
+          </ul></li>
+        <li>Buraya depo adını ve token'ı yapıştır → <b>Bağlan</b>.</li>
+      </ol>
+      <p class="muted small">Token sadece bu telefonda saklanır, dosya yedeğine eklenmez ve sadece o tek depoya erişebilir.</p>
+    </details>
+  </section>`;
+  }
+  const last = c.lastSync ? new Date(c.lastSync).toLocaleString('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'henüz yok';
+  return `
+  <section class="card stack" id="sync">
+    <h2>GitHub ile otomatik yedek</h2>
+    <p class="small">Bağlı: <b>${esc(c.owner)}/${esc(c.repo)}</b><br><span class="muted">Son kayıt: ${esc(last)}${c.pending ? ' · <b class="warn-text">bekleyen kayıt var</b>' : ''}</span></p>
+    <button class="btn" data-action="sync-push">Şimdi GitHub'a kaydet</button>
+    <button class="btn" data-action="sync-pull">GitHub'dan geri yükle</button>
+    <button class="btn ghost" data-action="sync-off">Bağlantıyı kaldır</button>
+  </section>`;
+}
+
+let syncing = false;
+async function autoSync(manual = false) {
+  const c = sync.loadSyncConfig();
+  if (!c || syncing) return;
+  syncing = true;
+  const r = await sync.pushData(c, { ...data });
+  syncing = false;
+  const now = sync.loadSyncConfig();
+  if (!now) return;
+  if (r.ok) { now.lastSync = new Date().toISOString(); now.pending = false; } else now.pending = true;
+  sync.saveSyncConfig(now);
+  if (manual || !r.ok) toast(r.ok ? r.message : `GitHub: ${r.message}`);
+  if (view === 'settings') render();
+}
+
+async function syncConnect() {
+  const target = sync.parseRepo(document.getElementById('sync-repo').value);
+  const token = document.getElementById('sync-token').value.trim();
+  if (!target) { alert('Depo adını "kullanici/depo" şeklinde yaz.'); return; }
+  if (!token) { alert('Token yapıştır.'); return; }
+  const cfg = { ...target, token, path: 'data.json' };
+  toast('Bağlanılıyor…');
+  const t = await sync.testConnection(cfg);
+  if (!t.ok) { alert(t.message); return; }
+  if (!t.private && !confirm(`${t.message}\n\nVerilerin herkese açık olur. Yine de devam edilsin mi?`)) return;
+  sync.saveSyncConfig(cfg);
+  let remote = null;
+  try { remote = await sync.pullText(cfg); } catch { /* yoksay */ }
+  if (remote) {
+    let d = null;
+    try { d = store.parseBackup(remote); } catch { /* yoksay */ }
+    if (d && d.sessions.length > data.sessions.length && confirm(`GitHub'da ${d.sessions.length} antrenmanlık veri var (bu telefonda ${data.sessions.length}). GitHub'daki yüklensin mi?`)) {
+      data = d; persist(); toast('GitHub\'dan yüklendi'); view = 'home'; render(); return;
+    }
+  }
+  await autoSync(true);
+  render();
+}
+
+async function syncPull() {
+  const c = sync.loadSyncConfig();
+  if (!c) return;
+  try {
+    const txt = await sync.pullText(c);
+    if (!txt) { alert('GitHub\'da henüz kayıt yok.'); return; }
+    const d = store.parseBackup(txt);
+    if (!confirm(`GitHub'da ${d.sessions.length} antrenman var (bu telefonda ${data.sessions.length}). Bu telefondaki veriler bununla değiştirilsin mi?`)) return;
+    data = d; persist(); toast('GitHub\'dan yüklendi'); view = 'home'; render();
+  } catch (e) { alert(e.message || 'Yüklenemedi.'); }
 }
 
 // ---------------------------------------------------------------------------
@@ -773,6 +870,12 @@ app.addEventListener('click', (ev) => {
     case 'resume': view = 'workout'; return render();
     case 'home': view = 'home'; return render();
     case 'go': view = btn.dataset.view; return render();
+    case 'sync-connect': syncConnect(); return;
+    case 'sync-push': autoSync(true); return;
+    case 'sync-pull': syncPull(); return;
+    case 'sync-off':
+      if (confirm('GitHub bağlantısı kaldırılsın mı? (GitHub\'daki veriler silinmez.)')) { sync.saveSyncConfig(null); render(); }
+      return;
     case 'finish': return finishWorkout();
     case 'cancel':
       if (confirm('Antrenman silinsin mi? Girilen setler kaybolur.')) { data.draft = null; persist(); stopTimer(); view = 'home'; render(); }
@@ -927,6 +1030,9 @@ async function init() {
     return;
   }
   render();
+  try { navigator.storage?.persist?.(); } catch { /* yoksay */ }
+  if (sync.loadSyncConfig()?.pending) autoSync();
+  window.addEventListener('online', () => { if (sync.loadSyncConfig()?.pending) autoSync(); });
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW kaydedilemedi', e));
   }

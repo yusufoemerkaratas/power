@@ -78,6 +78,11 @@ npm test
 
 Güncelleme yayınladığında eski sürümün önbellekte kalmaması için `sw.js` içindeki `CACHE` adını artır (örn. `powerbuilding-v2`).
 
+## GitHub ile otomatik yedek
+Ayarlar → **GitHub ile otomatik yedek**: özel (private) bir depo ve yalnızca o depoya `Contents: Read and write` izni olan fine-grained token girilir.
+Her antrenman bitince veriler o depodaki `data.json` dosyasına yazılır. İnternet yoksa bir sonraki açılışta tekrar denenir.
+Yeni telefonda aynı depo + token girilip **GitHub'dan geri yükle** denir. Token yalnızca o cihazda saklanır, yedek dosyasına ve `data.json`'a yazılmaz.
+
 ## Veri güvenliği
 Veriler yalnızca o tarayıcıda durur. Tarayıcı verisini silmek veya başka telefona geçmek her şeyi siler:
 **Ayarlar → JSON yedeği indir** ile düzenli yedek al.
