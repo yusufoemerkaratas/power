@@ -13,7 +13,7 @@ import * as bw from './logic/bodyweight.js';
 import { mergeData, sameContent, stamp } from './logic/merge.js';
 import { daysBetween, gapAdjust, upcomingWeeks, projectMain, isNewRecord } from './logic/schedule.js';
 
-export const APP_VERSION = '2026.11.30-6';
+export const APP_VERSION = '2026.11.30-7';
 const RPES = [6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10];
 const LIFT_NAMES = { squat: 'Squat', bench: 'Bench press', deadlift: 'Deadlift' };
 
@@ -568,6 +568,17 @@ function renderProgram() {
   const pos = data.position;
   const first = data.sessions.length === 0;
   const DAYS = ['Pazartesi', 'Salı', 'Perşembe', 'Cuma'];
+  /** Bu günün sıradaki antrenmanında bu hareketin ağırlığı (bu hafta yapıldıysa gelecek hafta). */
+  const nextLine = (ex, dayIdx) => {
+    if (!hasStart()) return '';
+    const cyc = pos.cycle; const wk = dayIdx >= pos.day ? pos.week : nextWeek(pos.week);
+    if (isHidden(ex, { cycle: wk < pos.week ? cyc + 1 : cyc, week: wk })) return `<span class="muted">${ex.minWeek}. haftadan sonra</span>`;
+    const pl = planFor(ex, wk);
+    const s0 = pl.sets[0];
+    if (s0?.weight == null) return '<b>ilk kez: ağırlığı sen gir</b>';
+    const label = ex.type === 'main' ? (pl.deload ? `${pl.sets.length}×${s0.reps}` : `top ×${s0.reps}`) : `× ${s0.reps}`;
+    return `<b>${fmtKg(s0.weight)} kg</b> ${label}${dayIdx < pos.day ? ' <span class="muted">(gelecek hafta)</span>' : ''}`;
+  };
   const exLine = (ex) => {
     if (ex.type === 'main') return 'Top set + 3 geri set (haftaya göre)';
     const reps = ex.repMin === ex.repMax ? ex.repMin : `${ex.repMin}–${ex.repMax}`;
@@ -622,7 +633,7 @@ function renderProgram() {
     <p class="eyebrow">${DAYS[i] || `Gün ${i + 1}`}${i === pos.day ? ' · Sıradaki' : ''}</p>
     <h2>${esc(d.name)}</h2>
     <ul class="plan">
-      ${d.exercises.map((ex) => `<li><span>${esc(ex.name)}${ex.note ? `<br><span class="muted small">${esc(ex.note)}</span>` : ''}</span><span class="muted small num">${exLine(ex)}</span></li>`).join('')}
+      ${d.exercises.map((ex) => `<li><span>${esc(ex.name)}${ex.note ? `<br><span class="muted small">${esc(ex.note)}</span>` : ''}</span><span class="small num right">${nextLine(ex, i)}<br><span class="muted">${exLine(ex)}</span></span></li>`).join('')}
     </ul>
   </section>`).join('')}
   <p class="muted small center pad">Çarşamba ve hafta sonu dinlenme. Günler kayarsa sorun değil, uygulama sırayı takip eder.</p>`;
@@ -1844,10 +1855,14 @@ async function init() {
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
       .then((reg) => reg.update().catch(() => {}))
       .catch((e) => console.warn('SW kaydedilemedi', e));
-    // Yeni sürüm devreye girince bir kez yenile (antrenman ortasında değilse)
+    // Yeni sürüm devreye girince bir kez yenile: yalnızca önceden eski bir sürüm çalışıyorduysa
+    // (ilk kurulumda değil) ve kullanıcı şifre yazmıyor / antrenmanda değilse.
+    const hadController = !!navigator.serviceWorker.controller;
     let reloaded = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (reloaded || data?.draft || view === 'workout') return;
+      if (!hadController || reloaded || data?.draft || ['workout', 'lock', 'create', 'remote'].includes(view)) return;
+      const el = document.activeElement;
+      if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
       reloaded = true;
       location.reload();
     });

@@ -333,3 +333,5 @@ label.chip small { font-size: .7rem; opacity: .8; font-weight: 500; }
 body:has(.timer:not([hidden])) main { padding-bottom: 160px; }
 .stepper button { min-width: 44px; }
 .linkbtn.inline { padding: 8px 4px; min-height: 40px; }
+
+.plan .right { text-align: right; }
