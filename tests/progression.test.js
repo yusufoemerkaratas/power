@@ -228,9 +228,13 @@ test('Sabit tekrar (3 × 5): RPE ≤ hedef → artır, üstü → aynı, tükeni
   assert.equal(progressDouble(pause, null, 3, sets(80, [5, 5, 4], 6), 2.5, S).state.weight, 80);
 });
 
-test('Çift ilerleme: dirsek ağrısı artışı iptal eder', () => {
+test('Çift ilerleme: dirsek ağrısı ağırlık ve tekrar artışını iptal eder', () => {
   const r = progressDouble(legPress, null, 3, sets(100, [12, 12, 12], 8), 5, S, 5);
   assert.equal(r.state.weight, 100);
+  assert.equal(r.state.targetReps, 12);
+  const t = progressDouble(legPress, null, 3, sets(100, [9, 8, 8], 7), 5, S, 5);
+  assert.equal(t.state.targetReps, 9); // normalde 11 olurdu
+  assert.match(t.summary, /dirsek/);
 });
 
 test('Hafif hareket (bilek açma) ilerlemez; deload haftası değiştirmez', () => {

@@ -400,9 +400,10 @@ export function progressDouble(ex, state, week, sets, step, s, elbowPain = 0) {
   }
 
   const limit = s.elbowLimit ?? 3;
-  if (elbowPain > limit && next > w) {
-    next = w;
-    targetReps = fixed ? ex.repMin : ex.repMax;
+  // Dirsek ağrısı: ne ağırlık ne tekrar artar (toplam yük artmasın)
+  if (elbowPain > limit && (next > w || (!fixed && targetReps > first.reps))) {
+    next = Math.min(next, w);
+    if (!fixed) targetReps = Math.max(ex.repMin, Math.min(first.reps, ex.repMax));
     why += `; dirsek ağrısı ${elbowPain}/10 > ${limit} → artış iptal`;
   }
   next = round2(next);
