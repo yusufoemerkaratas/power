@@ -13,7 +13,7 @@ import * as bw from './logic/bodyweight.js';
 import { mergeData, sameContent, stamp } from './logic/merge.js';
 import { daysBetween, gapAdjust, upcomingWeeks, projectMain, isNewRecord } from './logic/schedule.js';
 
-export const APP_VERSION = '2026.11.30-8';
+export const APP_VERSION = '2026.11.30-9';
 const RPES = [6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10];
 const LIFT_NAMES = { squat: 'Squat', bench: 'Bench press', deadlift: 'Deadlift' };
 
@@ -109,7 +109,7 @@ function basePlan(ex, week) {
     if (one && pct) {
       const w = roundDown(one * (ex.from.factor || 1) * pct, stepFor(ex));
       plan.sets.forEach((x) => { x.weight = w; });
-      plan.reason = `İlk kez: ${LIFT_NAMES[ex.from.lift]} gücünden (e1RM ~${fmtKg(one)} kg${ex.from.factor !== 1 ? ` × %${Math.round(ex.from.factor * 100)}` : ''}) ${ex.repMin} tekrar @ RPE ${rpe} için ${fmtKg(w)} kg. Zor ya da kolay gelirse gelecek hafta ayarlanır.`;
+      plan.reason = `İlk kez: ${LIFT_NAMES[ex.from.lift]} gücünden (e1RM ~${fmtKg(one)} kg${ex.from.factor !== 1 ? ` × %${Math.round(ex.from.factor * 100)}` : ''}) ${ex.repMin} tekrar, ${leftText(rpe)} için ${fmtKg(w)} kg. Zor ya da kolay gelirse gelecek hafta ayarlanır.`;
     }
   }
   return plan;
@@ -158,15 +158,27 @@ function planFor(ex, week) {
   return plan;
 }
 
+/** RPE → düz Türkçe: "3 tekrar kalsın". Aralık [alt, üst] → "1–2 tekrar kalsın". */
+function leftText(rpe) {
+  if (Array.isArray(rpe)) {
+    const a = 10 - rpe[1]; const b = 10 - rpe[0];
+    return a === b ? leftText(rpe[0]) : `${fmtKg(a)}–${fmtKg(b)} tekrar kalsın`;
+  }
+  const left = 10 - rpe;
+  if (left <= 0) return 'tükenişe kadar';
+  if (left >= 4) return '4+ tekrar kalsın (rahat)';
+  return Number.isInteger(left) ? `${left} tekrar kalsın` : `${Math.floor(left)}–${Math.ceil(left)} tekrar kalsın`;
+}
+
 function prescription(ex, plan) {
   if (ex.type === 'main') {
     const b = plan.block;
-    if (b.deload) return `Hafif hafta · ${b.sets} × ${b.reps} @ RPE ${b.rpe}`;
-    return `Top 1 × ${b.topReps} @ RPE ${b.topRpe} · Geri ${b.backoffSets} × ${b.backoffReps} @ RPE ${b.backoffRpe} (top set'e göre ayarlanır)`;
+    if (b.deload) return `Hafif hafta · ${b.sets} × ${b.reps} · ${leftText(b.rpe)}`;
+    return `Top set 1 × ${b.topReps} · ${leftText(b.topRpe)} — sonra geri setler ${b.backoffSets} × ${b.backoffReps} · ${b.backoffLeft} tekrar kalsın (ağırlık top set'e göre ayarlanır)`;
   }
   const reps = ex.repMin === ex.repMax ? `${ex.repMin}` : `${ex.repMin}–${ex.repMax}`;
-  const rpe = ex.type === 'light' ? 'hafif' : ex.rpe ? `RPE ${ex.rpe[0] === ex.rpe[1] ? ex.rpe[0] : ex.rpe.join('–')}` : '';
-  return `${plan.sets.length} × ${reps} · ${rpe}`;
+  const rpe = ex.type === 'light' ? 'hafif, yavaş' : ex.rpe ? leftText(ex.rpe) : '';
+  return `${plan.sets.length} × ${reps} tekrar · her sette ${rpe}`;
 }
 
 function restFor(ex) {
@@ -409,12 +421,22 @@ function renderSetMini(s, ei, si, label) {
   </button>`;
 }
 
+/** Aktif setin hedefi, düz Türkçe. */
+function setGoal(e, s) {
+  const ex = e.def;
+  if (s.kind === 'top') return `hedef: ${s.reps} tekrar, ${leftText(s.targetRpe)}`;
+  if (s.kind === 'backoff') return `hedef: ${s.reps} tekrar, ${blockFor(data.draft.pos.week).backoffLeft} tekrar kalsın`;
+  if (ex.type === 'main') return `hedef: ${s.reps} tekrar, ${leftText(s.targetRpe)}`;
+  if (ex.type === 'light') return 'hafif ve yavaş';
+  return `hedef: ${s.reps} tekrar, ${ex.rpe ? leftText(ex.rpe) : ''}`;
+}
+
 function renderSet(e, ei, s, si, label) {
   const ex = e.def;
   const st = stepFor(ex) || 1;
   return `
   <div class="set active ${s.kind}" data-ei="${ei}" data-si="${si}">
-    <p class="set-title"><b>${esc(label)}</b>${s.targetRpe != null ? ` <span class="muted small">hedef RPE ${fmtKg(s.targetRpe)}</span>` : ''}</p>
+    <p class="set-title"><b>${esc(label)}</b> <span class="muted small">${setGoal(e, s)}</span></p>
     <div class="set-row2">
       <div class="fld"><span class="muted small">Ağırlık (kg)</span>
         <div class="stepper">
@@ -438,7 +460,7 @@ function renderSet(e, ei, s, si, label) {
     </details>
     <div class="set-foot">
       ${s.kind === 'top' ? `<button class="chip flag ${s.formBreak ? 'on' : ''}" data-action="form">Form bozuldu</button>` : ''}
-      <button class="linkbtn" data-action="done">${s.done ? 'Kaydı kaldır' : 'RPE girmeden kaydet'}</button>
+      <button class="linkbtn" data-action="done">${s.done ? 'Kaydı kaldır' : 'kaç tekrar kaldığını seçmeden kaydet'}</button>
     </div>
   </div>`;
 }
@@ -566,7 +588,7 @@ function renderForecast() {
   return `
   <section class="card">
     <h2>Takvim ve tahmini ağırlıklar</h2>
-    <p class="muted small">Haftada 4 gün varsayımıyla tarihler ve top set'ler (kg × tekrar). Her hafta hedef RPE'yi tutarsan böyle ilerler; gerçek ağırlıklar senin RPE'ne göre her antrenmandan sonra yeniden hesaplanır.</p>
+    <p class="muted small">Haftada 4 gün varsayımıyla tarihler ve top set'ler (kg × tekrar). Her hafta hedeflenen kadar tekrar kalırsa böyle ilerler; gerçek ağırlıklar senin "kaç tekrar kaldı" cevaplarına göre her antrenmandan sonra yeniden hesaplanır.</p>
     <div class="tbl-wrap"><table class="tbl forecast">
       <tr><th>Hafta</th>${mains.map((m) => `<th>${esc(m.name.replace(' press', ''))}</th>`).join('')}</tr>
       ${weeks.map((w, i) => `<tr class="${i === 0 ? 'cur' : ''} ${blockFor(w.week).deload ? 'deload' : ''}">
@@ -596,7 +618,7 @@ function renderProgram() {
   const exLine = (ex) => {
     if (ex.type === 'main') return 'Top set + 3 geri set (haftaya göre)';
     const reps = ex.repMin === ex.repMax ? ex.repMin : `${ex.repMin}–${ex.repMax}`;
-    const rpe = ex.type === 'light' ? 'hafif' : ex.rpe ? `RPE ${ex.rpe[0] === ex.rpe[1] ? ex.rpe[0] : ex.rpe.join('–')}` : '';
+    const rpe = ex.type === 'light' ? 'hafif' : ex.rpe ? leftText(ex.rpe) : '';
     return `${ex.sets} × ${reps} · ${rpe}`;
   };
   return `
@@ -637,7 +659,7 @@ function renderProgram() {
     <p class="muted small">Ana hareketler (squat, bench, deadlift) haftaya göre değişir. Şu an: <b>Hafta ${pos.week}</b>.</p>
     <table class="tbl blocks">
       <tr><th>Hafta</th><th>Top set</th><th>Geri setler</th><th>Zorluk</th></tr>
-      ${[[1, 2, '1 × 5', '3 × 5', 'RPE 7 (3 tekrar kalsın)'], [3, 4, '1 × 5', '3 × 5', 'RPE 8 (2 tekrar kalsın)'], [5, 8, '1 × 3', '3 × 4', 'RPE 8'], [9, 9, '—', '2 × 4', 'Hafif hafta']]
+      ${[[1, 2, '1 × 5', '3 × 5', '3 tekrar kalsın'], [3, 4, '1 × 5', '3 × 5', '2 tekrar kalsın'], [5, 8, '1 × 3', '3 × 4', '2 tekrar kalsın'], [9, 9, '—', '2 × 4', 'Hafif hafta (4+ kalsın)']]
         .map(([a, b, t, g, r]) => `<tr class="${pos.week >= a && pos.week <= b ? 'cur' : ''}"><td>${a === b ? a : `${a}–${b}`}</td><td>${t}</td><td>${g}</td><td>${r}</td></tr>`).join('')}
     </table>
   </section>
@@ -1724,7 +1746,7 @@ app.addEventListener('click', (ev) => {
     s.reps = Math.max(0, (s.reps || 0) + Number(btn.dataset.d));
   } else if (a === 'rpe' || (a === 'done' && !s.done)) {
     if (s.weight == null || !(s.reps > 0)) { toast('Önce ağırlık ve tekrar gir'); return; }
-    if (a === 'done' && s.kind === 'top' && !confirm('Top sette RPE girmezsen bu hareketin gelecek haftası hesaplanamaz (ağırlık aynı kalır). Yine de kaydedilsin mi?')) return;
+    if (a === 'done' && s.kind === 'top' && !confirm('Top sette "kaç tekrar kaldı" seçmezsen bu hareketin gelecek haftası hesaplanamaz (ağırlık aynı kalır). Yine de kaydedilsin mi?')) return;
     s.rpe = a === 'rpe' ? Number(btn.dataset.v) : null;
     const wasDone = s.done;
     s.done = true;

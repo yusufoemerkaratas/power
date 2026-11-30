@@ -25,9 +25,9 @@ export const DEFAULT_SETTINGS = {
 const BLOCKS = {
   // backoffTarget: geri setlerin "dinç" RPE hedefi. Setler arası yorgunlukla son set ~1–1,5 RPE
   // daha zor gelir, böylece son geri set bloğun sınırına (A1 ≤7, A2 ≤8, B 7–8) oturur.
-  A1: { key: 'A1', label: '5 tekrar · RPE 7', topReps: 5, topRepsMin: 4, topRpe: 7, backoffSets: 3, backoffReps: 5, backoffTarget: 6, backoffRpe: '≤7' },
-  A2: { key: 'A2', label: '5 tekrar · RPE 8', topReps: 5, topRepsMin: 4, topRpe: 8, backoffSets: 3, backoffReps: 5, backoffTarget: 6.5, backoffRpe: '≤8' },
-  B:  { key: 'B',  label: '3 tekrar · RPE 8', topReps: 3, topRepsMin: 2, topRpe: 8, backoffSets: 3, backoffReps: 4, backoffTarget: 6.5, backoffRpe: '7–8' },
+  A1: { key: 'A1', label: '5 tekrar · 3 tekrar kalsın', topReps: 5, topRepsMin: 4, topRpe: 7, backoffSets: 3, backoffReps: 5, backoffTarget: 6, backoffRpe: '≤7', backoffLeft: 'en az 3' },
+  A2: { key: 'A2', label: '5 tekrar · 2 tekrar kalsın', topReps: 5, topRepsMin: 4, topRpe: 8, backoffSets: 3, backoffReps: 5, backoffTarget: 6.5, backoffRpe: '≤8', backoffLeft: 'en az 2' },
+  B:  { key: 'B',  label: '3 tekrar · 2 tekrar kalsın', topReps: 3, topRepsMin: 2, topRpe: 8, backoffSets: 3, backoffReps: 4, backoffTarget: 6.5, backoffRpe: '7–8', backoffLeft: '2–3' },
   D:  { key: 'D',  label: 'Hafif hafta', deload: true, sets: 2, reps: 4, rpe: 6 },
 };
 
