@@ -162,17 +162,19 @@
           "equipment": "machine"
         },
         {
-          "id": "hip_thrust",
-          "name": "Hip thrust",
+          "id": "back_extension",
+          "name": "Back extension",
           "type": "double",
           "sets": 3,
-          "repMin": 8,
-          "repMax": 12,
+          "repMin": 10,
+          "repMax": 15,
           "rpe": [
             8,
             8
           ],
-          "equipment": "barbell"
+          "equipment": "machine",
+          "increment": 2.5,
+          "note": "Ağırlıksız başlayabilirsin (0 yaz); zorlaşınca göğsünde plaka tut."
         },
         {
           "id": "face_pull",
