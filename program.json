@@ -239,7 +239,11 @@
           "equipment": "barbell",
           "note": "Dipte 2 sn.",
           "rest": 180,
-          "variation": true
+          "variation": true,
+          "from": {
+            "lift": "squat",
+            "factor": 0.9
+          }
         },
         {
           "id": "bench_volume",
@@ -255,7 +259,11 @@
           "equipment": "barbell",
           "lift": "bench",
           "rest": 180,
-          "variation": true
+          "variation": true,
+          "from": {
+            "lift": "bench",
+            "factor": 1.0
+          }
         },
         {
           "id": "bss",
@@ -359,7 +367,11 @@
           "equipment": "barbell",
           "note": "Strap.",
           "rest": 180,
-          "variation": true
+          "variation": true,
+          "from": {
+            "lift": "deadlift",
+            "factor": 0.75
+          }
         },
         {
           "id": "pulldown",

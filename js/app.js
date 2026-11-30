@@ -3,8 +3,8 @@ import {
   blockFor, planMain, progressMain, planDouble, progressDouble, initMainState, advancePosition,
   nextWeek, nextBlockStart, recalibrateMain, backoffFromTop, exerciseStep, mainStep, backoffWeight, bestE1rm, CYCLE_WEEKS,
 } from './logic/progression.js';
-import { rirLabel } from './logic/rpe.js';
-import { fmtKg, round2 } from './logic/rounding.js';
+import { rirLabel, percentOf1RM } from './logic/rpe.js';
+import { fmtKg, round2, roundDown } from './logic/rounding.js';
 import { validateProgram, uniqueExercises } from './logic/program.js';
 import * as store from './storage.js';
 import * as sync from './sync.js';
@@ -13,7 +13,7 @@ import * as bw from './logic/bodyweight.js';
 import { mergeData, sameContent, stamp } from './logic/merge.js';
 import { daysBetween, gapAdjust, upcomingWeeks, projectMain, isNewRecord } from './logic/schedule.js';
 
-export const APP_VERSION = '2026.11.30-7';
+export const APP_VERSION = '2026.11.30-8';
 const RPES = [6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10];
 const LIFT_NAMES = { squat: 'Squat', bench: 'Bench press', deadlift: 'Deadlift' };
 
@@ -98,7 +98,21 @@ function isHidden(ex, pos) {
 
 function basePlan(ex, week) {
   if (ex.type === 'main') return planMain(ex.lift, mainStateFor(ex), week, S());
-  return planDouble(ex, data.exState[ex.id], week);
+  const plan = planDouble(ex, data.exState[ex.id], week);
+  // Ana hareketin varyasyonu ilk kez yapılıyorsa (hacim bench, duraklamalı squat, RDL):
+  // başlangıç ağırlığını ana hareketin e1RM'inden hesapla (kullanıcıya "sen gir" deme)
+  if (!data.exState[ex.id] && ex.from?.lift && plan.sets[0]?.weight == null) {
+    const main = uniqueExercises(program()).find((m) => m.type === 'main' && m.lift === ex.from.lift);
+    const one = main ? mainStateFor(main)?.lastE1rm : null;
+    const rpe = ex.rpe ? ex.rpe[0] : 7;
+    const pct = percentOf1RM(ex.repMin, rpe);
+    if (one && pct) {
+      const w = roundDown(one * (ex.from.factor || 1) * pct, stepFor(ex));
+      plan.sets.forEach((x) => { x.weight = w; });
+      plan.reason = `İlk kez: ${LIFT_NAMES[ex.from.lift]} gücünden (e1RM ~${fmtKg(one)} kg${ex.from.factor !== 1 ? ` × %${Math.round(ex.from.factor * 100)}` : ''}) ${ex.repMin} tekrar @ RPE ${rpe} için ${fmtKg(w)} kg. Zor ya da kolay gelirse gelecek hafta ayarlanır.`;
+    }
+  }
+  return plan;
 }
 
 /** Hareketin en son yapıldığı antrenman: { date, weight } (top set veya son setin ağırlığı). */

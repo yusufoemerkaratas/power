@@ -25,6 +25,7 @@ export function validateProgram(p) {
         if (!(ex.sets >= 1)) errs.push(`${w}: "sets" ≥ 1 olmalı.`);
         if (!(ex.repMin >= 1) || !(ex.repMax >= ex.repMin)) errs.push(`${w}: "repMin"/"repMax" geçersiz.`);
         if (ex.rpe && !(Array.isArray(ex.rpe) && ex.rpe.length === 2 && ex.rpe[0] <= ex.rpe[1])) errs.push(`${w}: "rpe" [alt, üst] olmalı.`);
+        if (ex.from && (!LIFTS.includes(ex.from.lift) || !(ex.from.factor > 0 && ex.from.factor <= 1.5))) errs.push(`${w}: "from" {lift: squat/bench/deadlift, factor: 0–1,5} olmalı.`);
       }
     });
   });
