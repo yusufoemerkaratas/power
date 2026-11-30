@@ -16,11 +16,14 @@ export function defaultData() {
       timer: true,
       elbowTracking: true,
       theme: 'auto',
+      alternatives: {},     // hareket id → kullanıcının yazdığı alternatif adlar
     },
     program: null,          // null → program.json kullanılır
     position: { cycle: 1, week: 1, day: 0 },
     exState: {},
     sessions: [],
+    bodyweight: [],         // [{date: 'YYYY-MM-DD', kg}]
+    lastUndo: null,         // son antrenmanı geri almak için önceki durum
     draft: null,
   };
 }
@@ -37,6 +40,7 @@ export function migrate(data) {
     position: { ...d.position, ...(data.position || {}) },
     exState: data.exState || {},
     sessions: Array.isArray(data.sessions) ? data.sessions : [],
+    bodyweight: Array.isArray(data.bodyweight) ? data.bodyweight : [],
   };
 }
 

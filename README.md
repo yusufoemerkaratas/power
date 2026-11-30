@@ -5,6 +5,10 @@ Sunucu yok; veriler tarayıcıda (localStorage) saklanır. İnternetsiz çalış
 
 ## Özellikler
 - **Program** sekmesi: tüm haftalık program, 9 haftalık döngü tablosu ve "Nasıl kullanılır" rehberi
+- Son antrenmanı geri alıp düzeltme (yanlış girilen set gelecek haftanın hesabını bozmasın diye)
+- Antrenman sırasında ekran açık kalır (Wake Lock)
+- Hareket değiştirme: makine doluysa alternatif adı yazılır, ilerlemesi ayrı tutulur
+- Vücut ağırlığı: günlük tartı, 7 günlük ortalama, haftalık % değişim ve kalori açığı değerlendirmesi (`js/logic/bodyweight.js`)
 - Sade antrenman ekranı: aynı anda tek hareket ve tek set açık; "kaç tekrar daha yapabilirdin?" cevabı seti kaydeder
 - 4 günlük Ön/Arka programı, 9 haftalık döngü (takvime değil **sıraya** göre ilerler)
 - Her sette ağırlık / tekrar / RPE (6–10, 0,5 adım, "kaç tekrar kaldı" karşılığıyla)

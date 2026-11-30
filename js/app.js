@@ -8,6 +8,7 @@ import { fmtKg, round2 } from './logic/rounding.js';
 import { validateProgram, uniqueExercises } from './logic/program.js';
 import * as store from './storage.js';
 import * as sync from './sync.js';
+import * as bw from './logic/bodyweight.js';
 
 const RPES = [6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10];
 const LIFT_NAMES = { squat: 'Squat', bench: 'Bench press', deadlift: 'Deadlift' };
@@ -32,6 +33,8 @@ const program = () => data.program || defaultProgram;
 const S = () => data.settings;
 const persist = () => { if (!store.save(data)) toast('Kaydedilemedi! Depolama dolu olabilir; yedek al.'); };
 const fmtDate = (iso) => new Date(iso).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' });
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const clone = (x) => JSON.parse(JSON.stringify(x));
 const hasStart = () => ['squat', 'bench', 'deadlift'].every((l) => S().fiveRm[l] > 0);
 
 function toast(msg) {
@@ -103,7 +106,8 @@ function render() {
   });
   const fn = { home: renderHome, program: renderProgram, workout: renderWorkout, summary: renderSummary, history: renderHistory, settings: renderSettings }[view] || renderHome;
   app.innerHTML = fn();
-  if (view === 'history') bindChart();
+  if (view === 'history') bindCharts();
+  updateWakeLock();
   window.scrollTo({ top: view === 'workout' ? window.scrollY : 0 });
 }
 
@@ -169,10 +173,12 @@ function renderHome() {
     <button class="tile" data-action="go" data-view="history"><span class="tile-ico" aria-hidden="true">📈</span><b>Geçmiş</b><span class="muted small">Ağırlıklar ve grafik</span></button>
     <button class="tile" data-action="go" data-view="settings"><span class="tile-ico" aria-hidden="true">⚙️</span><b>Ayarlar</b><span class="muted small">${syncOn ? 'Yedek: GitHub açık' : 'Yedekleme, başlangıç ağırlıkları'}</span></button>
   </nav>
+  ${renderBodyweightCard()}
   ${stalls.map((e) => `
   <section class="card warn" role="status">
     <h2>⚠ ${esc(e.name)}: 2 haftadır ilerleme yok</h2>
     <p>Kalori açığında bu normal. Bir sonraki bloğa veya hafif haftaya geçmeyi düşünebilirsin. Otomatik geçiş yapılmaz.</p>
+    ${bw.assessChange(bw.weeklyChange(data.bodyweight))?.level === 'fast' ? '<p class="small"><b>Not:</b> Kilo da hızlı düşüyor (haftada %1+). Duraklamanın sebebi büyük ihtimalle bu.</p>' : ''}
     <div class="row gap wrap">
       ${nb !== 9 ? `<button class="btn" data-action="jump" data-week="${nb}">Sonraki bloğa geç (Hafta ${nb})</button>` : ''}
       <button class="btn" data-action="jump" data-week="9">Hafif haftaya geç (Hafta 9)</button>
@@ -197,6 +203,7 @@ function startWorkout() {
     };
   });
   data.draft = { startedAt: new Date().toISOString(), pos, dayName: day.name, title: dayTitle(pos), exercises };
+  data.lastUndo = null;
   persist();
   view = 'workout';
   render();
@@ -269,13 +276,18 @@ function renderExercise(e, ei) {
   <section class="card ex open" id="ex-${ei}">
     <div class="ex-head">
       <h2>${esc(ex.name)}</h2>
+      ${e.origDef ? `<p class="small muted">${esc(e.origDef.name)} yerine</p>` : ''}
       <p class="rx">${esc(e.prescription)}</p>
       ${ex.note ? `<p class="note">${esc(ex.note)}</p>` : ''}
       ${e.reason ? `<details class="why"><summary>Neden bu ağırlık?</summary><p>${esc(e.reason)}</p></details>` : ''}
     </div>
     ${e.sets.map((s, si) => (si === act ? renderSet(e, ei, s, si, names[si]) : renderSetMini(s, ei, si, names[si]))).join('')}
     <div class="ex-foot">
-      <button class="btn ghost small" data-action="add-set" data-ei="${ei}">+ Set ekle</button>
+      <div class="row gap2">
+        <button class="btn ghost small grow" data-action="add-set" data-ei="${ei}">+ Set ekle</button>
+        ${ex.type !== 'main' ? `<button class="btn ghost small grow" data-action="swap-toggle" data-ei="${ei}">⇄ Hareketi değiştir</button>` : ''}
+      </div>
+      ${e.swapOpen ? renderSwapPanel(e, ei) : ''}
       ${showElbow ? `
       <div class="elbow">
         <span>Dirsek ağrısı</span>
@@ -341,6 +353,7 @@ function finishWorkout() {
   const week = d.pos.week;
   const results = [];
   const sessionEx = [];
+  const undo = { exState: clone(data.exState), position: clone(data.position), draft: clone(d) };
 
   for (const e of d.exercises) {
     const ex = e.def;
@@ -380,6 +393,7 @@ function finishWorkout() {
 
   const session = { id: Date.now(), date: new Date().toISOString(), startedAt: d.startedAt, ...d.pos, dayName: d.dayName, exercises: sessionEx };
   data.sessions.push(session);
+  data.lastUndo = { sessionId: session.id, ...undo };
   data.position = advancePosition(d.pos, program().days.length);
   data.draft = null;
   persist();
@@ -405,7 +419,10 @@ function renderSummary() {
     <p class="muted small">${esc(r.summary)}</p>
     ${r.stalled ? '<p class="warn-text">2 haftadır ilerleme yok: sonraki bloğa veya hafif haftaya geçmeyi düşün (ana ekrandan).</p>' : ''}
   </section>`).join('')}
-  <div class="pad"><button class="btn primary big" data-action="home">Ana ekran</button></div>`;
+  <div class="pad stack">
+    <button class="btn primary big" data-action="home">Ana sayfa</button>
+    ${data.lastUndo ? '<button class="btn ghost" data-action="undo">Bir hata mı var? Antrenmanı geri al ve düzelt</button>' : ''}
+  </div>`;
 }
 
 function renderProgram() {
@@ -481,18 +498,23 @@ function historySeries(id) {
     if (!e || !e.sets.length) continue;
     const top = e.sets.find((x) => x.kind === 'top');
     const weight = top ? top.weight : Math.max(...e.sets.map((x) => x.weight));
-    pts.push({ date: s.date, label: `H${s.week}`, cycle: s.cycle, weight, e1rm: bestE1rm(e.sets) });
+    pts.push({ date: s.date, title: `${fmtDate(s.date)} · Döngü ${s.cycle} H${s.week}`, weight, e1rm: bestE1rm(e.sets) });
   }
   return pts;
 }
 
-function renderChart(pts) {
-  if (pts.length < 2) return `<p class="muted">Grafik için en az 2 antrenman gerekli.</p>`;
+const charts = {};
+/** Tek eksenli çizgi grafik. series: [{key, label, cls}] — hepsi aynı birim (kg). */
+function renderChart(id, pts, series, emptyText) {
+  if (pts.length < 2) return `<p class="muted">${esc(emptyText)}</p>`;
+  charts[id] = { pts, series };
   const W = 340, H = 200, L = 40, R = 12, T = 14, B = 26;
-  const vals = pts.flatMap((p) => [p.weight, p.e1rm]).filter((v) => v != null);
+  const vals = pts.flatMap((p) => series.map((sr) => p[sr.key])).filter((v) => v != null);
   let lo = Math.min(...vals), hi = Math.max(...vals);
-  const pad = Math.max(2.5, (hi - lo) * 0.1);
-  lo = Math.max(0, Math.floor((lo - pad) / 5) * 5); hi = Math.ceil((hi + pad) / 5) * 5;
+  const span = hi - lo;
+  const unit = span < 6 ? 1 : 5;
+  const pad = Math.max(unit / 2, span * 0.1);
+  lo = Math.max(0, Math.floor((lo - pad) / unit) * unit); hi = Math.ceil((hi + pad) / unit) * unit;
   const x = (i) => L + (i * (W - L - R)) / (pts.length - 1);
   const y = (v) => T + ((hi - v) * (H - T - B)) / (hi - lo || 1);
   const line = (k) => {
@@ -501,22 +523,21 @@ function renderChart(pts) {
     return dstr;
   };
   const ticks = [];
-  const stepT = Math.max(5, Math.ceil((hi - lo) / 4 / 5) * 5);
+  const stepT = Math.max(unit, Math.ceil((hi - lo) / 4 / unit) * unit);
   for (let v = lo; v <= hi; v += stepT) ticks.push(v);
   const lastI = pts.length - 1;
-  const xl = pts.length <= 8 ? pts.map((_, i) => i) : [0, Math.floor(lastI / 2), lastI];
-  const lastE = [...pts].reverse().find((p) => p.e1rm != null);
+  const xl = pts.length <= 6 ? pts.map((_, i) => i) : [0, Math.floor(lastI / 2), lastI];
+  const lastVals = series.map((sr) => { const p = [...pts].reverse().find((q) => q[sr.key] != null); return p ? p[sr.key] : null; });
+  const above = lastVals.length > 1 && lastVals[0] != null && lastVals[1] != null ? lastVals[0] >= lastVals[1] : true;
   return `
-  <div class="legend"><span><i class="sw s1"></i>Çalışma ağırlığı</span><span><i class="sw s2"></i>e1RM</span></div>
-  <div class="chart-wrap">
-  <svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Ağırlık ve e1RM grafiği">
+  ${series.length > 1 ? `<div class="legend">${series.map((sr) => `<span><i class="sw ${sr.cls}"></i>${esc(sr.label)}</span>`).join('')}</div>` : ''}
+  <div class="chart-wrap" data-chart="${id}">
+  <svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(series.map((sr) => sr.label).join(' ve '))} grafiği">
     ${ticks.map((v) => `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text class="ax" x="${L - 6}" y="${y(v) + 3}" text-anchor="end">${v}</text>`).join('')}
     ${xl.map((i) => `<text class="ax" x="${x(i)}" y="${H - 8}" text-anchor="${i === 0 ? 'start' : i === lastI ? 'end' : 'middle'}">${esc(fmtDate(pts[i].date))}</text>`).join('')}
-    <path class="ln s1" d="${line('weight')}"/>
-    <path class="ln s2" d="${line('e1rm')}"/>
-    ${pts.map((p, i) => `<circle class="dot s1" cx="${x(i)}" cy="${y(p.weight)}" r="3.5"/>${p.e1rm != null ? `<circle class="dot s2" cx="${x(i)}" cy="${y(p.e1rm)}" r="3.5"/>` : ''}`).join('')}
-    <text class="dl" x="${x(lastI) - 4}" y="${y(pts[lastI].weight) + 14}" text-anchor="end">${fmtKg(pts[lastI].weight)}</text>
-    ${lastE ? `<text class="dl" x="${x(lastI) - 4}" y="${y(lastE.e1rm) - 8}" text-anchor="end">${fmtKg(lastE.e1rm)}</text>` : ''}
+    ${series.map((sr) => `<path class="ln ${sr.cls}" d="${line(sr.key)}"/>`).join('')}
+    ${series.map((sr) => (sr.dots === false ? '' : pts.map((p, i) => (p[sr.key] != null ? `<circle class="dot ${sr.cls}" cx="${x(i)}" cy="${y(p[sr.key])}" r="3.5"/>` : '')).join(''))).join('')}
+    ${series.map((sr, k) => (lastVals[k] != null ? `<text class="dl" x="${x(lastI) - 4}" y="${y(lastVals[k]) + ((k === 0) === above ? -8 : 14)}" text-anchor="end">${fmtKg(round2(lastVals[k]))}</text>` : '')).join('')}
     <line class="xhair" x1="0" x2="0" y1="${T}" y2="${H - B}" visibility="hidden"/>
     <rect class="hit" x="${L}" y="0" width="${W - L - R}" height="${H}" fill="transparent"
       data-l="${L}" data-w="${W - L - R}" data-n="${pts.length}" data-vw="${W}"/>
@@ -525,53 +546,62 @@ function renderChart(pts) {
   </div>`;
 }
 
-let chartPts = [];
-function bindChart() {
-  const svg = app.querySelector('svg.chart');
-  if (!svg) return;
-  const hit = svg.querySelector('.hit');
-  const xh = svg.querySelector('.xhair');
-  const tip = app.querySelector('.tip');
-  const L = +hit.dataset.l, Wd = +hit.dataset.w, n = +hit.dataset.n, VW = +hit.dataset.vw;
-  const move = (ev) => {
-    const r = svg.getBoundingClientRect();
-    const cx = ((ev.touches ? ev.touches[0].clientX : ev.clientX) - r.left) * (VW / r.width);
-    const i = Math.max(0, Math.min(n - 1, Math.round(((cx - L) / Wd) * (n - 1))));
-    const p = chartPts[i];
-    const px = L + (i * Wd) / (n - 1);
-    xh.setAttribute('x1', px); xh.setAttribute('x2', px); xh.setAttribute('visibility', 'visible');
-    tip.hidden = false;
-    tip.innerHTML = `<b>${esc(fmtDate(p.date))} · Döngü ${p.cycle} ${esc(p.label)}</b><br><i class="sw s1"></i>Ağırlık ${fmtKg(p.weight)} kg<br><i class="sw s2"></i>e1RM ${p.e1rm != null ? `${fmtKg(p.e1rm)} kg` : '–'}`;
-    const left = (px / VW) * r.width;
-    tip.style.left = `${Math.min(Math.max(left, 70), r.width - 70)}px`;
-  };
-  const leave = () => { tip.hidden = true; xh.setAttribute('visibility', 'hidden'); };
-  hit.addEventListener('pointermove', move);
-  hit.addEventListener('pointerdown', move);
-  hit.addEventListener('pointerleave', leave);
+function bindCharts() {
+  app.querySelectorAll('[data-chart]').forEach((wrap) => {
+    const { pts, series } = charts[wrap.dataset.chart] || {};
+    if (!pts) return;
+    const svg = wrap.querySelector('svg');
+    const hit = svg.querySelector('.hit');
+    const xh = svg.querySelector('.xhair');
+    const tip = wrap.querySelector('.tip');
+    const L = +hit.dataset.l, Wd = +hit.dataset.w, n = +hit.dataset.n, VW = +hit.dataset.vw;
+    const move = (ev) => {
+      const r = svg.getBoundingClientRect();
+      const cx = (ev.clientX - r.left) * (VW / r.width);
+      const i = Math.max(0, Math.min(n - 1, Math.round(((cx - L) / Wd) * (n - 1))));
+      const p = pts[i];
+      const px = L + (i * Wd) / (n - 1);
+      xh.setAttribute('x1', px); xh.setAttribute('x2', px); xh.setAttribute('visibility', 'visible');
+      tip.hidden = false;
+      tip.innerHTML = `<b>${esc(p.title)}</b>${series.map((sr) => `<br><i class="sw ${sr.cls}"></i>${esc(sr.label)} ${p[sr.key] != null ? `${fmtKg(round2(p[sr.key]))} kg` : '–'}`).join('')}`;
+      tip.style.left = `${Math.min(Math.max((px / VW) * r.width, 80), r.width - 80)}px`;
+    };
+    const leave = () => { tip.hidden = true; xh.setAttribute('visibility', 'hidden'); };
+    hit.addEventListener('pointermove', move);
+    hit.addEventListener('pointerdown', move);
+    hit.addEventListener('pointerleave', leave);
+  });
 }
 
 function renderHistory() {
-  const exs = uniqueExercises(program());
-  const logged = new Set(data.sessions.flatMap((s) => s.exercises.filter((e) => e.sets.length).map((e) => e.id)));
-  const options = exs.filter((e) => logged.has(e.id) || e.type === 'main');
-  if (!options.find((e) => e.id === historyEx)) historyEx = options[0]?.id;
-  chartPts = historySeries(historyEx);
+  // Program hareketleri + değiştirilmiş (alternatif) hareketler
+  const names = new Map(uniqueExercises(program()).filter((e) => e.type === 'main').map((e) => [e.id, e.name]));
+  for (const s of data.sessions) for (const e of s.exercises) if (e.sets.length && !names.has(e.id)) names.set(e.id, e.name);
+  if (!names.has(historyEx)) historyEx = [...names.keys()][0];
+  const pts = historySeries(historyEx);
+  const bwPts = bw.movingAverage(data.bodyweight).map((e) => ({ date: e.date, title: fmtDate(e.date), kg: e.kg, avg: round2(e.avg) }));
   const sessions = [...data.sessions].reverse();
   return `
   <section class="card">
     <h1>Geçmiş</h1>
     <label class="field"><span>Hareket</span>
-      <select data-action="history-ex">${options.map((e) => `<option value="${e.id}" ${e.id === historyEx ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select></label>
-    ${renderChart(chartPts)}
-    ${chartPts.length ? `<details><summary>Tablo</summary><table class="tbl"><tr><th>Tarih</th><th>Hafta</th><th>Ağırlık</th><th>e1RM</th></tr>
-      ${[...chartPts].reverse().map((p) => `<tr><td>${esc(fmtDate(p.date))}</td><td>D${p.cycle} ${esc(p.label)}</td><td class="num">${fmtKg(p.weight)}</td><td class="num">${fmtKg(p.e1rm)}</td></tr>`).join('')}</table></details>` : ''}
+      <select data-action="history-ex">${[...names].map(([id, nm]) => `<option value="${id}" ${id === historyEx ? 'selected' : ''}>${esc(nm)}</option>`).join('')}</select></label>
+    ${renderChart('lift', pts, [{ key: 'weight', label: 'Çalışma ağırlığı', cls: 's1' }, { key: 'e1rm', label: 'e1RM', cls: 's2' }], 'Grafik için en az 2 antrenman gerekli.')}
+    ${pts.length ? `<details><summary>Tablo</summary><table class="tbl"><tr><th>Tarih</th><th>Ağırlık</th><th>e1RM</th></tr>
+      ${[...pts].reverse().map((p) => `<tr><td>${esc(p.title)}</td><td class="num">${fmtKg(p.weight)}</td><td class="num">${fmtKg(p.e1rm)}</td></tr>`).join('')}</table></details>` : ''}
+  </section>
+  <section class="card">
+    <h2>Vücut ağırlığı</h2>
+    ${renderChart('bw', bwPts, [{ key: 'kg', label: 'Tartı', cls: 's1' }, { key: 'avg', label: '7 günlük ortalama', cls: 's2', dots: false }], 'Grafik için en az 2 gün tartı gerekli (ana sayfadan girilir).')}
+    ${bwPts.length ? `<details><summary>Tablo</summary><table class="tbl"><tr><th>Tarih</th><th>Tartı</th><th>7 gün ort.</th><th></th></tr>
+      ${[...bwPts].reverse().map((p) => `<tr><td>${esc(p.title)}</td><td class="num">${fmtKg(p.kg)}</td><td class="num">${fmtKg(p.avg)}</td><td><button class="linkbtn inline" data-action="bw-del" data-date="${p.date}" aria-label="${esc(p.title)} kaydını sil">sil</button></td></tr>`).join('')}</table></details>` : ''}
   </section>
   <section class="card">
     <h2>Antrenmanlar (${sessions.length})</h2>
     ${sessions.length ? sessions.map((s) => `
       <details class="session">
         <summary><span>${esc(fmtDate(s.date))}</span> <span>H${s.week} · ${esc(s.dayName)}</span></summary>
+        ${data.lastUndo?.sessionId === s.id ? '<button class="btn ghost small" data-action="undo">Geri al ve düzelt</button>' : ''}
         ${s.exercises.filter((e) => e.sets.length).map((e) => `
           <div class="sess-ex"><b>${esc(e.name)}</b>
             <span class="num small">${e.sets.map((x) => `${fmtKg(x.weight)}×${x.reps}${x.rpe != null ? `@${fmtKg(x.rpe)}` : ''}${x.formBreak ? '⚠' : ''}`).join(' · ')}</span>
@@ -580,6 +610,126 @@ function renderHistory() {
       </details>`).join('') : '<p class="muted">Henüz antrenman yok.</p>'}
   </section>`;
 }
+
+// ---------------------------------------------------------------------------
+// Vücut ağırlığı (ana sayfa kartı)
+// ---------------------------------------------------------------------------
+function renderBodyweightCard() {
+  const xs = bw.normalize(data.bodyweight);
+  const last = xs[xs.length - 1];
+  const todays = xs.find((e) => e.date === today());
+  const avg = last ? bw.avgWindow(xs, last.date) : null;
+  const ch = bw.weeklyChange(xs);
+  const as = bw.assessChange(ch);
+  return `
+  <section class="card bw-card">
+    <div class="bw-top">
+      <div>
+        <h2>Vücut ağırlığı</h2>
+        <p class="muted small">${last ? `Son: <b>${fmtKg(last.kg)} kg</b> (${esc(fmtDate(last.date))}) · 7 gün ort. ${fmtKg(round2(avg))} kg` : 'Sabah, tuvaletten sonra, aç karnına tartıl.'}</p>
+      </div>
+    </div>
+    <form data-form="bw" class="bw-form">
+      <input name="kg" inputmode="decimal" autocomplete="off" placeholder="${todays ? fmtKg(todays.kg) : 'Bugün kaç kg?'}" aria-label="Bugünkü kilo">
+      <button class="btn" type="submit">${todays ? 'Güncelle' : 'Kaydet'}</button>
+    </form>
+    ${ch ? `<p class="small bw-change ${as.level}"><b>Haftalık: ${ch.kg > 0 ? '+' : ch.kg < 0 ? '−' : ''}${fmtKg(Math.abs(round2(ch.kg)))} kg (${ch.pct > 0 ? '+' : ch.pct < 0 ? '−' : ''}${fmtKg(Math.abs(round2(ch.pct)))}%)</b> · ${esc(as.text)}</p>`
+      : xs.length ? '<p class="muted small">Haftalık değişim için 2 hafta boyunca haftada en az 2 tartı gerekli.</p>' : ''}
+  </section>`;
+}
+
+// ---------------------------------------------------------------------------
+// Hareket değiştirme
+// ---------------------------------------------------------------------------
+function slug(name) {
+  const map = { ç: 'c', ğ: 'g', ı: 'i', İ: 'i', ö: 'o', ş: 's', ü: 'u' };
+  return name.toLowerCase().replace(/[çğıİöşü]/g, (c) => map[c] || c).replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40) || 'alt';
+}
+
+function renderSwapPanel(e, ei) {
+  const orig = e.origDef || e.def;
+  const alts = (S().alternatives?.[orig.id] || []).filter((n) => n !== e.def.name);
+  return `
+  <div class="swap">
+    <p class="small muted">Makine dolu ya da yoksa: yerine yaptığın hareketin adını yaz. İlerlemesi ayrı tutulur, bir dahaki sefere listeden seçersin.</p>
+    <div class="row gap2 wrap">
+      ${e.origDef ? `<button class="chip" data-action="swap" data-ei="${ei}" data-name="${esc(orig.name)}">↩ ${esc(orig.name)}</button>` : ''}
+      ${alts.map((n) => `<button class="chip" data-action="swap" data-ei="${ei}" data-name="${esc(n)}">${esc(n)}</button>`).join('')}
+    </div>
+    <div class="bw-form">
+      <input id="swap-name-${ei}" autocomplete="off" placeholder="Hareketin adı" aria-label="Yeni hareket adı">
+      <button class="btn" data-action="swap" data-ei="${ei}">Değiştir</button>
+    </div>
+  </div>`;
+}
+
+function swapExercise(ei, name) {
+  const d = data.draft;
+  const e = d.exercises[ei];
+  name = String(name || '').trim();
+  if (!name) { toast('Hareketin adını yaz'); return; }
+  if (e.sets.some((x) => x.done)) { toast('Bu harekette kaydedilmiş set var; önce onları geri al'); return; }
+  const orig = e.origDef || e.def;
+  let def;
+  if (name.toLowerCase() === orig.name.toLowerCase()) {
+    def = orig;
+    e.origDef = null;
+  } else {
+    def = { ...orig, id: `${orig.id}__${slug(name)}`, name, note: '', minWeek: undefined };
+    e.origDef = orig;
+    const list = (S().alternatives[orig.id] ||= []);
+    if (!list.includes(name)) { list.unshift(name); list.splice(6); }
+  }
+  const plan = planDouble(def, data.exState[def.id], d.pos.week);
+  e.def = def;
+  e.reason = plan.reason || '';
+  e.prescription = prescription(def, plan);
+  e.sets = plan.sets.map((x) => ({ kind: x.kind, weight: x.weight, reps: x.reps, targetRpe: x.rpe, rpe: null, done: false, formBreak: false, manual: false }));
+  e.openSi = null;
+  e.swapOpen = false;
+  persist();
+  rerenderExercise(ei);
+}
+
+// ---------------------------------------------------------------------------
+// Son antrenmanı geri al
+// ---------------------------------------------------------------------------
+function undoLast() {
+  const u = data.lastUndo;
+  if (!u) return;
+  if (data.draft && !confirm('Devam eden antrenman silinecek. Yine de son antrenman geri alınsın mı?')) return;
+  if (!confirm('Son antrenman geri alınacak ve düzenlemen için tekrar açılacak. Düzeltip yine "Antrenmanı bitir"e basman gerekir. Devam?')) return;
+  data.exState = u.exState;
+  data.position = u.position;
+  data.sessions = data.sessions.filter((x) => x.id !== u.sessionId);
+  data.draft = u.draft;
+  data.draft.openEx = null;
+  data.lastUndo = null;
+  persist();
+  autoSync();
+  lastSummary = null;
+  view = 'workout';
+  render();
+  toast('Antrenman düzenleme için açıldı');
+}
+
+// ---------------------------------------------------------------------------
+// Ekran açık kalsın (antrenman sırasında)
+// ---------------------------------------------------------------------------
+let wakeLock = null;
+async function updateWakeLock() {
+  const want = view === 'workout' && !!data.draft && document.visibilityState === 'visible';
+  try {
+    if (want && !wakeLock && 'wakeLock' in navigator) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } else if (!want && wakeLock) {
+      await wakeLock.release();
+      wakeLock = null;
+    }
+  } catch { wakeLock = null; }
+}
+document.addEventListener('visibilitychange', updateWakeLock);
 
 // ---------------------------------------------------------------------------
 // Ayarlar
@@ -888,6 +1038,22 @@ app.addEventListener('click', (ev) => {
     case 'resume': view = 'workout'; return render();
     case 'home': view = 'home'; return render();
     case 'go': view = btn.dataset.view; return render();
+    case 'undo': undoLast(); return;
+    case 'bw-del':
+      if (confirm('Bu tartı kaydı silinsin mi?')) { data.bodyweight = data.bodyweight.filter((x) => x.date !== btn.dataset.date); persist(); render(); }
+      return;
+    case 'swap-toggle': {
+      const e = data.draft.exercises[+btn.dataset.ei];
+      e.swapOpen = !e.swapOpen;
+      rerenderExercise(+btn.dataset.ei);
+      document.getElementById(`swap-name-${btn.dataset.ei}`)?.focus();
+      return;
+    }
+    case 'swap': {
+      const ei = +btn.dataset.ei;
+      swapExercise(ei, btn.dataset.name ?? document.getElementById(`swap-name-${ei}`)?.value);
+      return;
+    }
     case 'sync-connect': syncConnect(); return;
     case 'sync-push': autoSync(true); return;
     case 'sync-pull': syncPull(); return;
@@ -1017,6 +1183,11 @@ app.addEventListener('submit', (ev) => {
     }
     S().fiveRm = vals;
     persist(); render();
+  } else if (form.dataset.form === 'bw') {
+    const kg = num(new FormData(form).get('kg'));
+    if (!(kg > 20 && kg < 400)) { toast('Geçerli bir kilo gir (örn. 84,5)'); return; }
+    data.bodyweight = bw.upsert(data.bodyweight, today(), round2(kg));
+    persist(); autoSync(); toast('Kaydedildi'); render();
   } else if (form.dataset.form === 'settings') {
     saveSettings(form);
   }
