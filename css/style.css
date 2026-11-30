@@ -242,3 +242,5 @@ body:has(.timer:not([hidden])) main { padding-bottom: 84px; }
   .set-label { grid-column: 1 / -1; flex-direction: row; gap: 8px; }
   .grid3 { grid-template-columns: 1fr 1fr; }
 }
+
+.big-q { font-size: 1.1rem; margin: 8px 0 4px; }

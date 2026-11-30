@@ -108,18 +108,18 @@ function render() {
 
 function renderSetup() {
   const f = S().fiveRm;
+  const q = { squat: 'Squat', bench: 'Bench press', deadlift: 'Deadlift' };
   return `
   <section class="card">
-    <h2>Başlangıç</h2>
-    <p class="muted">Her ana hareket için <b>rahatça 5 tekrar yapabildiğin ağırlığı</b> (yaklaşık 5RM) gir. Uygulama bunu 5 tekrar @ RPE 10 kabul eder ve 1. hafta ağırlığını (5 @ RPE 7, yaklaşık %91) hesaplar.</p>
+    <h1>Hoş geldin 👋</h1>
+    <p>Başlamak için tek bir şey lazım:</p>
+    <p class="big-q"><b>Bu hareketlerde 5 tekrar yapabildiğin ağırlık kaç kg?</b></p>
+    <p class="muted small">Barla birlikte toplam ağırlık. Emin değilsen biraz düşük yaz, uygulama zaten kendisi ayarlar.</p>
     <form data-form="setup" class="stack">
       ${['squat', 'bench', 'deadlift'].map((l) => `
-        <label class="field"><span>${LIFT_NAMES[l]} 5RM (kg)</span>
-          <input name="${l}" inputmode="decimal" autocomplete="off" required value="${f[l] ?? ''}" placeholder="örn. 100"></label>`).join('')}
-      <label class="check"><input type="checkbox" name="micro" ${S().benchMicroplates ? 'checked' : ''}> Salonda 1,25 kg plaka var (bench için 1,25 kg adım)</label>
-      <label class="field"><span>Dumbbell adımı (kg)</span>
-        <select name="db">${[1, 2, 2.5].map((v) => `<option value="${v}" ${S().dumbbellStep === v ? 'selected' : ''}>${fmtKg(v)} kg</option>`).join('')}</select></label>
-      <button class="btn primary big" type="submit">Kaydet ve başla</button>
+        <label class="field"><span>${q[l]}</span>
+          <input name="${l}" inputmode="decimal" autocomplete="off" required value="${f[l] ?? ''}" placeholder="kg"></label>`).join('')}
+      <button class="btn primary big" type="submit">Başla</button>
     </form>
   </section>`;
 }
@@ -773,8 +773,6 @@ app.addEventListener('submit', (ev) => {
       vals[l] = v;
     }
     S().fiveRm = vals;
-    S().benchMicroplates = !!f.get('micro');
-    S().dumbbellStep = num(f.get('db')) || 2;
     persist(); render();
   } else if (form.dataset.form === 'settings') {
     saveSettings(form);
