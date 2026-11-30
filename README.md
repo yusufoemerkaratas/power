@@ -4,6 +4,8 @@ Telefondan antrenman takibi ve bir sonraki haftanın ağırlıklarını otomatik
 Sunucu yok; veriler tarayıcıda (localStorage) saklanır. İnternetsiz çalışır (PWA, ana ekrana eklenebilir).
 
 ## Özellikler
+- **Program** sekmesi: tüm haftalık program, 9 haftalık döngü tablosu ve "Nasıl kullanılır" rehberi
+- Sade antrenman ekranı: aynı anda tek hareket ve tek set açık; "kaç tekrar daha yapabilirdin?" cevabı seti kaydeder
 - 4 günlük Ön/Arka programı, 9 haftalık döngü (takvime değil **sıraya** göre ilerler)
 - Her sette ağırlık / tekrar / RPE (6–10, 0,5 adım, "kaç tekrar kaldı" karşılığıyla)
 - Her öneride gerekçe: örn. *"Top set 5 tekrar @ RPE 7, hedef 8 → büyük artış (+5 kg → 105 kg)"*

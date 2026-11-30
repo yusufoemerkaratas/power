@@ -240,3 +240,13 @@ test('program.json geçerli ve beklenen yapıda', () => {
   assert.deepEqual(mains, ['bench', 'deadlift', 'squat']);
   assert.ok(validateProgram({ days: [{ name: 'x', exercises: [{ id: 'A B', type: 'zzz' }] }] }).length >= 2);
 });
+
+test('H2 → H3 geçişinde kural tabanlı karar korunur (yuvarlama düşürmesin)', () => {
+  const r = progressMain('squat', { forWeek: 2, weight: 75, lastE1rm: 95, stallCount: 0 }, 2,
+    { top: { weight: 75, reps: 5, rpe: 7 }, backoffs: [] }, S);
+  assert.equal(r.state.weight, 77.5);
+  // e1RM = 75/0.786 = 95.42 × 0.811 = 77.4 → 75 ; ama kural 77,5 diyor
+  const plan = planMain('squat', r.state, 3, S);
+  assert.equal(plan.topWeight, 77.5);
+  assert.match(plan.reason, /korundu/);
+});

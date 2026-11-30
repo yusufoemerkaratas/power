@@ -154,6 +154,13 @@ export function planMain(lift, state, week, s) {
     top = roundDown(one * pct, step);
     const why = state?.forWeek == null ? 'Başlangıç' : 'Blok değişimi';
     reason = `${why}: e1RM ~${fmtKg(one)} kg × %${fmtKg(pct * 100)} (${block.topReps} @ RPE ${block.topRpe}) → ${fmtKg(top)} kg.`;
+    // Tekrar sayısı aynı kalıp sadece hedef RPE yükseliyorsa (H2 → H3), önceki haftanın
+    // kural tabanlı kararının altına düşme (aşağı yuvarlama bunu yapabiliyor).
+    const prevBlock = state?.forWeek != null ? blockFor(state.forWeek) : null;
+    if (prevBlock && !prevBlock.deload && prevBlock.topReps === block.topReps && block.topRpe >= prevBlock.topRpe && state.weight > top) {
+      top = state.weight;
+      reason = `${state.reason} Hedef RPE ${prevBlock.topRpe} → ${block.topRpe} yükseldi; e1RM hesabı daha düşük çıktığı için bu ağırlık korundu.`;
+    }
   } else {
     top = null;
     reason = 'Başlangıç ağırlığı (5RM) girilmedi.';

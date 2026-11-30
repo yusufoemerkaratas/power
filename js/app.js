@@ -100,7 +100,7 @@ function render() {
   document.querySelectorAll('.tabbar button').forEach((b) => {
     b.classList.toggle('active', b.dataset.view === view || (view === 'workout' && b.dataset.view === 'home') || (view === 'summary' && b.dataset.view === 'home'));
   });
-  const fn = { home: renderHome, workout: renderWorkout, summary: renderSummary, history: renderHistory, settings: renderSettings }[view] || renderHome;
+  const fn = { home: renderHome, program: renderProgram, workout: renderWorkout, summary: renderSummary, history: renderHistory, settings: renderSettings }[view] || renderHome;
   app.innerHTML = fn();
   if (view === 'history') bindChart();
   window.scrollTo({ top: view === 'workout' ? window.scrollY : 0 });
@@ -149,7 +149,7 @@ function renderHome() {
     <h1>${esc(day.name)}</h1>
     <ul class="plan">${rows}</ul>
     ${data.draft ? '' : '<button class="btn primary big" data-action="start">Antrenmanı başlat</button>'}
-    <div class="row gap"><button class="btn ghost" data-action="skip-day">Bu günü atla</button></div>
+    <div class="row gap"><button class="btn ghost" data-action="skip-day">Bu günü atla</button><button class="btn ghost" data-action="go" data-view="program">Nasıl kullanılır?</button></div>
   </section>
   ${stalls.map((e) => `
   <section class="card warn" role="status">
@@ -205,44 +205,75 @@ function setLabel(s, i, ex) {
   return `${i + 1}. set`;
 }
 
+function activeEx(d) {
+  if (d.openEx != null && d.exercises[d.openEx]) return d.openEx;
+  const i = d.exercises.findIndex((e) => e.sets.some((s) => !s.done));
+  return i === -1 ? null : i;
+}
+
+function activeSet(e) {
+  if (e.openSi != null && e.sets[e.openSi]) return e.openSi;
+  const i = e.sets.findIndex((s) => !s.done);
+  return i === -1 ? null : i;
+}
+
 function renderWorkout() {
   const d = data.draft;
   if (!d) { view = 'home'; return renderHome(); }
   const total = d.exercises.reduce((a, e) => a + e.sets.length, 0);
   const done = d.exercises.reduce((a, e) => a + e.sets.filter((s) => s.done).length, 0);
+  const open = activeEx(d);
   return `
   <header class="wk-head">
-    <p class="eyebrow">Döngü ${d.pos.cycle} · ${esc(blockFor(d.pos.week).label)}</p>
-    <h1>${esc(d.title)}</h1>
+    <p class="eyebrow">Hafta ${d.pos.week} · ${esc(blockFor(d.pos.week).label)}</p>
+    <h1>${esc(d.dayName)}</h1>
     <div class="progress" aria-label="İlerleme"><span style="width:${total ? (done / total) * 100 : 0}%"></span></div>
     <p class="muted small">${done}/${total} set</p>
   </header>
-  ${d.exercises.map((e, ei) => renderExercise(e, ei)).join('')}
+  ${d.exercises.map((e, ei) => (ei === open ? renderExercise(e, ei) : renderExerciseCollapsed(e, ei))).join('')}
   <div class="stack pad">
     <button class="btn primary big" data-action="finish">Antrenmanı bitir</button>
-    <button class="btn ghost" data-action="cancel">Antrenmanı iptal et</button>
+    <button class="btn ghost" data-action="cancel">İptal et</button>
   </div>`;
+}
+
+function setNames(e) {
+  let b = 0;
+  return e.sets.map((s, si) => {
+    if (s.kind === 'backoff') b += 1;
+    return setLabel(s, s.kind === 'backoff' ? b : si, e.def);
+  });
+}
+
+function renderExerciseCollapsed(e, ei) {
+  const n = e.sets.filter((s) => s.done).length;
+  const all = n === e.sets.length;
+  const s0 = e.sets[0];
+  const w = s0.weight != null ? `${fmtKg(s0.weight)} kg × ${s0.reps}` : `${s0.reps} tekrar`;
+  return `
+  <button class="card ex-mini ${all ? 'complete' : ''}" data-action="open-ex" data-ei="${ei}" id="ex-${ei}">
+    <span class="ex-mini-name">${all ? '✓ ' : ''}${esc(e.def.name)}</span>
+    <span class="muted small num">${w} · ${n}/${e.sets.length}</span>
+  </button>`;
 }
 
 function renderExercise(e, ei) {
   const ex = e.def;
-  const allDone = e.sets.every((s) => s.done);
-  let backIdx = 0;
+  const names = setNames(e);
+  const act = activeSet(e);
+  const showElbow = S().elbowTracking && (ex.elbow || ex.type === 'main');
   return `
-  <section class="card ex ${allDone ? 'complete' : ''}" id="ex-${ei}">
+  <section class="card ex open" id="ex-${ei}">
     <div class="ex-head">
       <h2>${esc(ex.name)}</h2>
       <p class="rx">${esc(e.prescription)}</p>
       ${ex.note ? `<p class="note">${esc(ex.note)}</p>` : ''}
       ${e.reason ? `<details class="why"><summary>Neden bu ağırlık?</summary><p>${esc(e.reason)}</p></details>` : ''}
     </div>
-    ${e.sets.map((s, si) => {
-      if (s.kind === 'backoff') backIdx += 1;
-      return renderSet(e, ei, s, si, setLabel(s, s.kind === 'backoff' ? backIdx : si, ex));
-    }).join('')}
+    ${e.sets.map((s, si) => (si === act ? renderSet(e, ei, s, si, names[si]) : renderSetMini(s, ei, si, names[si]))).join('')}
     <div class="ex-foot">
       <button class="btn ghost small" data-action="add-set" data-ei="${ei}">+ Set ekle</button>
-      ${S().elbowTracking ? `
+      ${showElbow ? `
       <div class="elbow">
         <span>Dirsek ağrısı</span>
         <div class="stepper">
@@ -251,37 +282,51 @@ function renderExercise(e, ei) {
           <button data-action="elbow" data-ei="${ei}" data-d="1" aria-label="Artır">+</button>
         </div>
       </div>
-      ${e.elbowPain > (S().elbowLimit ?? 3) ? '<p class="warn-text">Dirsek ağrısı 3\'ün üzerinde: bu hareket için artış önerilmeyecek. Yükü azaltmayı düşün.</p>' : ''}` : ''}
+      ${e.elbowPain > (S().elbowLimit ?? 3) ? '<p class="warn-text">Dirsek ağrısı 3\'ün üzerinde: bu harekette artış önerilmeyecek.</p>' : ''}` : ''}
     </div>
   </section>`;
+}
+
+function renderSetMini(s, ei, si, label) {
+  const w = s.weight != null ? `${fmtKg(s.weight)} kg` : '– kg';
+  const r = s.done && s.rpe != null ? ` · RPE ${fmtKg(s.rpe)}` : '';
+  return `
+  <button class="set-mini ${s.done ? 'done' : ''}" data-action="open-set" data-ei="${ei}" data-si="${si}">
+    <span>${s.done ? '✓' : '○'} ${esc(label)}</span>
+    <span class="num">${w} × ${s.reps ?? '–'}${r}${s.formBreak ? ' ⚠' : ''}</span>
+  </button>`;
 }
 
 function renderSet(e, ei, s, si, label) {
   const ex = e.def;
   const st = stepFor(ex) || 1;
-  const target = s.targetRpe != null ? `@${fmtKg(s.targetRpe)}` : '';
   return `
-  <div class="set ${s.done ? 'done' : ''} ${s.kind}" data-ei="${ei}" data-si="${si}">
-    <div class="set-row">
-      <div class="set-label"><b>${label}</b><span class="muted small">${esc(target)}</span></div>
-      <div class="stepper" title="Ağırlık (kg)">
-        <button data-action="w" data-d="-${st}" aria-label="Ağırlık azalt">−</button>
-        <input class="w" inputmode="decimal" autocomplete="off" aria-label="${label} ağırlık" value="${s.weight != null ? fmtKg(s.weight) : ''}" placeholder="kg">
-        <button data-action="w" data-d="${st}" aria-label="Ağırlık artır">+</button>
-      </div>
-      <div class="stepper reps" title="Tekrar">
-        <button data-action="r" data-d="-1" aria-label="Tekrar azalt">−</button>
-        <input class="r" inputmode="numeric" autocomplete="off" aria-label="${label} tekrar" value="${s.reps ?? ''}" placeholder="tk">
-        <button data-action="r" data-d="1" aria-label="Tekrar artır">+</button>
-      </div>
+  <div class="set active ${s.kind}" data-ei="${ei}" data-si="${si}">
+    <p class="set-title"><b>${esc(label)}</b>${s.targetRpe != null ? ` <span class="muted small">hedef RPE ${fmtKg(s.targetRpe)}</span>` : ''}</p>
+    <div class="set-row2">
+      <div class="fld"><span class="muted small">Ağırlık (kg)</span>
+        <div class="stepper">
+          <button data-action="w" data-d="-${st}" aria-label="Ağırlık azalt">−</button>
+          <input class="w" inputmode="decimal" autocomplete="off" aria-label="${esc(label)} ağırlık" value="${s.weight != null ? fmtKg(s.weight) : ''}" placeholder="kg">
+          <button data-action="w" data-d="${st}" aria-label="Ağırlık artır">+</button>
+        </div></div>
+      <div class="fld"><span class="muted small">Tekrar</span>
+        <div class="stepper reps">
+          <button data-action="r" data-d="-1" aria-label="Tekrar azalt">−</button>
+          <input class="r" inputmode="numeric" autocomplete="off" aria-label="${esc(label)} tekrar" value="${s.reps ?? ''}" placeholder="0">
+          <button data-action="r" data-d="1" aria-label="Tekrar artır">+</button>
+        </div></div>
     </div>
-    <div class="rpe-row" role="group" aria-label="RPE">
-      ${RPES.map((r) => `<button class="chip ${s.rpe === r ? 'on' : ''} ${s.targetRpe === r ? 'target' : ''}" data-action="rpe" data-v="${r}">${fmtKg(r)}</button>`).join('')}
+    <p class="rpe-q">Seti bitirdin mi? <b>Kaç tekrar daha yapabilirdin?</b></p>
+    <div class="rir-row" role="group" aria-label="Kalan tekrar">
+      ${[[10, '0'], [9, '1'], [8, '2'], [7, '3'], [6, '4+']].map(([r, t]) => `<button class="chip ${s.rpe === r ? 'on' : ''} ${s.targetRpe === r ? 'target' : ''}" data-action="rpe" data-v="${r}"><b>${t}</b><small>RPE ${r}</small></button>`).join('')}
     </div>
+    <details class="half"><summary>Arası (yarım RPE)</summary>
+      <div class="rir-row">${[9.5, 8.5, 7.5, 6.5].map((r) => `<button class="chip ${s.rpe === r ? 'on' : ''}" data-action="rpe" data-v="${r}">${fmtKg(r)}</button>`).join('')}</div>
+    </details>
     <div class="set-foot">
-      <span class="rir muted small">${s.rpe != null ? `RPE ${fmtKg(s.rpe)} = ${rirLabel(s.rpe)}` : 'RPE seç (kaç tekrar kaldı?)'}</span>
       ${s.kind === 'top' ? `<button class="chip flag ${s.formBreak ? 'on' : ''}" data-action="form">Form bozuldu</button>` : ''}
-      <button class="btn done-btn ${s.done ? 'on' : ''}" data-action="done">${s.done ? '✓ Kaydedildi' : 'Seti kaydet'}</button>
+      <button class="linkbtn" data-action="done">${s.done ? 'Seti geri al' : 'RPE girmeden kaydet'}</button>
     </div>
   </div>`;
 }
@@ -319,7 +364,7 @@ function finishWorkout() {
       const nw = nextWeek(week);
       const np = planMain(ex.lift, r.state, nw, S());
       next = np.topWeight != null ? `Hafta ${nw}: ${np.deload ? `${np.sets.length} × ${np.sets[0].reps}` : `top ${np.sets[0].reps}`} @ ${fmtKg(np.topWeight)} kg${np.deload ? '' : `, geri ${fmtKg(np.sets[1].weight)} kg`}` : null;
-      if (np.reason && np.reason !== r.summary) summary = `${np.reason} (Bu haftanın değerlendirmesi: ${r.summary})`;
+      if (np.reason && !np.reason.includes(r.summary)) summary = `${np.reason} (Bu haftanın değerlendirmesi: ${r.summary})`;
     } else {
       const r = progressDouble(ex, data.exState[ex.id], week, done.filter((s) => s.kind === 'work'), stepFor(ex), S(), e.elbowPain);
       data.exState[ex.id] = r.state;
@@ -357,6 +402,52 @@ function renderSummary() {
     ${r.stalled ? '<p class="warn-text">2 haftadır ilerleme yok: sonraki bloğa veya hafif haftaya geçmeyi düşün (ana ekrandan).</p>' : ''}
   </section>`).join('')}
   <div class="pad"><button class="btn primary big" data-action="home">Ana ekran</button></div>`;
+}
+
+function renderProgram() {
+  const p = program();
+  const pos = data.position;
+  const first = data.sessions.length === 0;
+  const DAYS = ['Pazartesi', 'Salı', 'Perşembe', 'Cuma'];
+  const exLine = (ex) => {
+    if (ex.type === 'main') return 'Top set + 3 geri set (haftaya göre)';
+    const reps = ex.repMin === ex.repMax ? ex.repMin : `${ex.repMin}–${ex.repMax}`;
+    const rpe = ex.type === 'light' ? 'hafif' : ex.rpe ? `RPE ${ex.rpe[0] === ex.rpe[1] ? ex.rpe[0] : ex.rpe.join('–')}` : '';
+    return `${ex.sets} × ${reps} · ${rpe}`;
+  };
+  return `
+  <details class="card guide" ${first ? 'open' : ''}>
+    <summary><h2>Nasıl kullanılır?</h2></summary>
+    <ol class="steps">
+      <li><b>Salona gidince</b> Antrenman sekmesinde <b>Antrenmanı başlat</b>'a bas. Bugün hangi gün olduğunu uygulama bilir, sırayı takip eder.</li>
+      <li>Her hareket için ağırlık ve tekrar <b>hazır yazılı</b> gelir. Farklı yaptıysan − / + ile düzelt.</li>
+      <li>Seti bitirince <b>"kaç tekrar daha yapabilirdin?"</b> sorusuna cevap ver: 0, 1, 2, 3 veya 4+. Bu kadar. Set kaydedilir, dinlenme sayacı başlar, sıradaki set açılır.</li>
+      <li>Bir hareketi ilk kez yapıyorsan ağırlık boş gelir. Kullandığın ağırlığı yaz, sonraki haftalarda uygulama kendisi hesaplar.</li>
+      <li>Hepsi bitince <b>Antrenmanı bitir</b>'e bas. Gelecek haftanın ağırlıklarını ve <b>nedenini</b> gösterir.</li>
+    </ol>
+    <p class="muted small"><b>İpucu:</b> Dürüst cevap ver. "2 tekrar daha yapabilirdim" dersen ağırlık artar, "0" dersen sabit kalır veya düşer. Kalori açığında bazı haftalar artış olmaması normal.</p>
+    <p class="muted small"><b>Yedek:</b> Veriler sadece bu telefonda. Ara sıra Ayarlar → JSON yedeği indir.</p>
+  </details>
+
+  <section class="card">
+    <h2>9 haftalık döngü</h2>
+    <p class="muted small">Ana hareketler (squat, bench, deadlift) haftaya göre değişir. Şu an: <b>Hafta ${pos.week}</b>.</p>
+    <table class="tbl blocks">
+      <tr><th>Hafta</th><th>Top set</th><th>Geri setler</th><th>Zorluk</th></tr>
+      ${[[1, 2, '1 × 5', '3 × 5', 'RPE 7 (3 tekrar kalsın)'], [3, 4, '1 × 5', '3 × 5', 'RPE 8 (2 tekrar kalsın)'], [5, 8, '1 × 3', '3 × 4', 'RPE 8'], [9, 9, '—', '2 × 4', 'Hafif hafta']]
+        .map(([a, b, t, g, r]) => `<tr class="${pos.week >= a && pos.week <= b ? 'cur' : ''}"><td>${a === b ? a : `${a}–${b}`}</td><td>${t}</td><td>${g}</td><td>${r}</td></tr>`).join('')}
+    </table>
+  </section>
+
+  ${p.days.map((d, i) => `
+  <section class="card ${i === pos.day ? 'today' : ''}">
+    <p class="eyebrow">${DAYS[i] || `Gün ${i + 1}`}${i === pos.day ? ' · Sıradaki' : ''}</p>
+    <h2>${esc(d.name)}</h2>
+    <ul class="plan">
+      ${d.exercises.map((ex) => `<li><span>${esc(ex.name)}${ex.note ? `<br><span class="muted small">${esc(ex.note)}</span>` : ''}</span><span class="muted small num">${exLine(ex)}</span></li>`).join('')}
+    </ul>
+  </section>`).join('')}
+  <p class="muted small center pad">Çarşamba ve hafta sonu dinlenme. Günler kayarsa sorun değil, uygulama sırayı takip eder.</p>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -657,6 +748,22 @@ function rerenderExercise(ei) {
   if (lbl) lbl.textContent = `${done}/${total} set`;
 }
 
+/** Set kaydedilince: hareket bittiyse sıradaki harekete geç. */
+function afterSave(ei) {
+  const d = data.draft;
+  const e = d.exercises[ei];
+  persist();
+  if (e.sets.every((x) => x.done)) {
+    d.openEx = null;
+    persist();
+    render();
+    const next = activeEx(d);
+    if (next != null) document.getElementById(`ex-${next}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    return;
+  }
+  rerenderExercise(ei);
+}
+
 app.addEventListener('click', (ev) => {
   const btn = ev.target.closest('[data-action]');
   if (!btn || btn.tagName === 'SELECT' || btn.type === 'file') return;
@@ -665,6 +772,7 @@ app.addEventListener('click', (ev) => {
     case 'start': return startWorkout();
     case 'resume': view = 'workout'; return render();
     case 'home': view = 'home'; return render();
+    case 'go': view = btn.dataset.view; return render();
     case 'finish': return finishWorkout();
     case 'cancel':
       if (confirm('Antrenman silinsin mi? Girilen setler kaybolur.')) { data.draft = null; persist(); stopTimer(); view = 'home'; render(); }
@@ -698,6 +806,17 @@ app.addEventListener('click', (ev) => {
         store.clear(); data = store.defaultData(); view = 'home'; render();
       }
       return;
+    case 'open-ex': {
+      data.draft.openEx = +btn.dataset.ei;
+      persist(); render();
+      document.getElementById(`ex-${btn.dataset.ei}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      return;
+    }
+    case 'open-set': {
+      const e = data.draft.exercises[+btn.dataset.ei];
+      e.openSi = +btn.dataset.si;
+      persist(); rerenderExercise(+btn.dataset.ei); return;
+    }
     case 'add-set': {
       const e = data.draft.exercises[+btn.dataset.ei];
       const last = e.sets[e.sets.length - 1];
@@ -719,16 +838,19 @@ app.addEventListener('click', (ev) => {
     if (s.kind === 'top') syncBackoffs(e); else s.manual = true;
   } else if (a === 'r') {
     s.reps = Math.max(0, (s.reps || 0) + Number(btn.dataset.d));
-  } else if (a === 'rpe') {
-    const v = Number(btn.dataset.v);
-    s.rpe = s.rpe === v ? null : v;
+  } else if (a === 'rpe' || (a === 'done' && !s.done)) {
+    if (s.weight == null || !(s.reps > 0)) { toast('Önce ağırlık ve tekrar gir'); return; }
+    s.rpe = a === 'rpe' ? Number(btn.dataset.v) : null;
+    const wasDone = s.done;
+    s.done = true;
+    e.openSi = null;
+    if (!wasDone) startTimer(restFor(e.def));
+    return afterSave(ei);
+  } else if (a === 'done') {
+    s.done = false;
+    s.rpe = null;
   } else if (a === 'form') {
     s.formBreak = !s.formBreak;
-  } else if (a === 'done') {
-    if (!s.done && (s.weight == null || !(s.reps > 0))) { toast('Ağırlık ve tekrar gir'); return; }
-    if (!s.done && s.rpe == null && e.def.type !== 'light') toast('RPE girilmedi: bu set ilerleme kararında zayıf sayılır');
-    s.done = !s.done;
-    if (s.done) startTimer(restFor(e.def));
   } else return;
   persist();
   rerenderExercise(ei);
