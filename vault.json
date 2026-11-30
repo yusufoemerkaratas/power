@@ -1,0 +1,9 @@
+{
+  "app": "powerbuilding-takip",
+  "enc": "AES-GCM",
+  "kdf": "PBKDF2-SHA256",
+  "iter": 310000,
+  "salt": "pv85l0tWA3RbXxl4tORoRA==",
+  "iv": "SzTNkBNHkoyzYqtJ",
+  "ct": "Aqf7/2bEMq32wcwlZLsUixg+bNo8d7t+CuEbTb/yCXbeiMCCLTIe2BDJcofJwNASjwjR3ydWjweVstZpjF83HajPy/q1qLGhI1RAEFjO/2PphIqmnxld0089BCiMGmLaY9BO7fk/3+LkcjJWDCXrAKTX6BIEHbcF+6JcuNdnfIM0AqE//9EjOcAAo3F7vsWByWCpBLAuGrbwYcSIT2KEQgLrtIXt0DDCwjHr3TC0GLvaFhJjVEq27T0f/8s="
+}
