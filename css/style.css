@@ -312,3 +312,7 @@ body.locked .tabbar { display: none; }
 .lock-ico { font-size: 2.5rem; margin: 0; }
 .lock-input { min-height: 56px; font: inherit; font-size: 18px; text-align: center; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px; padding: 0 12px; }
 .lock details { margin-top: 16px; text-align: left; }
+.lock .stack { margin-top: 8px; }
+.lock .warn-text { margin-top: 12px; }
+.restore summary { color: var(--accent); }
+.restore form { margin-top: 10px; }

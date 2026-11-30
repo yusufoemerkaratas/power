@@ -88,7 +88,7 @@ Her antrenman bitince veriler o depodaki `data.json` dosyasına yazılır. İnte
 Yeni telefonda aynı depo + token girilip **GitHub'dan geri yükle** denir. Token yalnızca o cihazda saklanır, yedek dosyasına ve `data.json`'a yazılmaz.
 
 ## Şifre kilidi
-Ayarlar → **Şifre kilidi**: açılışta şifre sorar. Veriler cihazda ve GitHub'daki `data.json`'da
+Şifre zorunludur: ilk açılışta şifre oluşturulur, sonraki her açılışta sorulur. Yeni cihazda aynı ekrandan "GitHub'dan yükle" ile depo + token + şifre girilir. Veriler cihazda ve GitHub'daki `data.json`'da
 AES-GCM 256 ile şifrelenir; anahtar şifreden PBKDF2-SHA256 (310.000 tur) ile türetilir (`js/crypto.js`, tarayıcının Web Crypto API'si).
 Şifre hiçbir yere yazılmaz, unutulursa veri kurtarılamaz. Şifreli veriyi yükleyen cihazda kilit otomatik açılır (şifresiz yazılmasın diye).
 

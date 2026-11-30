@@ -16,7 +16,7 @@ const LIFT_NAMES = { squat: 'Squat', bench: 'Bench press', deadlift: 'Deadlift' 
 
 let data = store.load(); // şifre kilidi varsa null: önce kilit ekranı
 let defaultProgram = null;
-let view = data ? 'home' : 'lock';
+let view = data ? 'create' : 'lock';
 let lastSummary = null;
 let historyEx = 'squat';
 const app = document.getElementById('app');
@@ -124,8 +124,8 @@ function render() {
   document.querySelectorAll('.tabbar button').forEach((b) => {
     b.classList.toggle('active', b.dataset.view === view || (view === 'workout' && b.dataset.view === 'home') || (view === 'summary' && b.dataset.view === 'home'));
   });
-  document.body.classList.toggle('locked', view === 'lock');
-  const fn = { lock: renderLock, home: renderHome, program: renderProgram, workout: renderWorkout, summary: renderSummary, history: renderHistory, settings: renderSettings }[view] || renderHome;
+  document.body.classList.toggle('locked', view === 'lock' || view === 'create');
+  const fn = { lock: renderLock, create: renderCreate, home: renderHome, program: renderProgram, workout: renderWorkout, summary: renderSummary, history: renderHistory, settings: renderSettings }[view] || renderHome;
   app.innerHTML = fn();
   if (view === 'history') bindCharts();
   updateWakeLock();
@@ -147,7 +147,7 @@ function renderSetup() {
           <input name="${l}" inputmode="decimal" autocomplete="off" required value="${f[l] ?? ''}" placeholder="kg"></label>`).join('')}
       <button class="btn primary big" type="submit">Başla</button>
     </form>
-    <p class="muted small center pad">Daha önce kullandın mı? <button class="linkbtn inline" data-action="go" data-view="settings">GitHub'dan veya yedekten geri yükle</button></p>
+    <p class="muted small center pad">Elinde bir yedek dosyası mı var? <button class="linkbtn inline" data-action="go" data-view="settings">Ayarlar'dan yükle</button></p>
   </section>`;
 }
 
@@ -1012,6 +1012,72 @@ function renderLock() {
   </section>`;
 }
 
+function renderCreate() {
+  const hasOld = data && (data.sessions.length || hasStart());
+  return `
+  <section class="card lock">
+    <p class="lock-ico" aria-hidden="true">🔐</p>
+    <h1>Powerbuilding</h1>
+    <p class="muted">${hasOld ? 'Güvenlik için bir şifre belirle. Verilerin bu şifreyle şifrelenecek.' : 'Başlamak için bir şifre oluştur. Uygulama her açılışta bunu soracak.'}</p>
+    <form data-form="create" class="stack">
+      <input type="password" name="pw1" autocomplete="new-password" placeholder="Şifre (en az 6 karakter)" aria-label="Şifre" class="lock-input">
+      <input type="password" name="pw2" autocomplete="new-password" placeholder="Şifre (tekrar)" aria-label="Şifre tekrar" class="lock-input">
+      <button class="btn primary big" type="submit">Şifreyi oluştur</button>
+    </form>
+    <p class="warn-text small">Şifreyi unutursan veriler kurtarılamaz, bir yere not et. Diğer cihazda da aynı şifreyi kullan.</p>
+    <details class="restore"><summary>Başka cihazda kullanıyorum: GitHub'dan yükle</summary>
+      <form data-form="restore" class="stack">
+        <input name="repo" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Depo (kullanici/power-data)" aria-label="Depo" class="lock-input">
+        <input name="token" type="password" autocomplete="off" placeholder="Token (github_pat_...)" aria-label="Token" class="lock-input">
+        <input name="pw" type="password" autocomplete="current-password" placeholder="Şifren" aria-label="Şifre" class="lock-input">
+        <button class="btn primary" type="submit">Yükle</button>
+      </form>
+    </details>
+  </section>`;
+}
+
+async function createPassword(form) {
+  const f = new FormData(form);
+  const p1 = String(f.get('pw1') || '');
+  const p2 = String(f.get('pw2') || '');
+  if (p1.length < 6) { alert('Şifre en az 6 karakter olmalı.'); return; }
+  if (p1 !== p2) { alert('Şifreler aynı değil.'); return; }
+  if (!confirm('Şifreyi unutursan veriler KURTARILAMAZ. Not ettin mi?')) return;
+  toast('Şifreleniyor…');
+  sync.useMemory(sync.loadSyncConfig(), () => persist(false));
+  await store.enableLock(p1, data);
+  view = 'home';
+  render();
+  afterReady();
+}
+
+async function restoreFromGitHub(form) {
+  const f = new FormData(form);
+  const target = sync.parseRepo(f.get('repo'));
+  const token = String(f.get('token') || '').trim();
+  const pw = String(f.get('pw') || '');
+  if (!target || !token || !pw) { alert('Depo, token ve şifreyi gir.'); return; }
+  const cfg = { ...target, token, path: 'data.json' };
+  toast('GitHub\'a bağlanılıyor…');
+  const t = await sync.testConnection(cfg);
+  if (!t.ok) { alert(t.message); return; }
+  try {
+    const txt = await sync.pullText(cfg);
+    if (!txt) { alert('GitHub\'da henüz veri yok. Önce diğer cihazda bir antrenman veya ayar kaydet.'); return; }
+    toast('Şifre çözülüyor…');
+    const d = store.migrate(await store.unwrap(JSON.parse(txt), async () => pw));
+    data = d;
+    sync.useMemory({ ...cfg, lastSync: new Date().toISOString() }, () => persist(false));
+    await store.enableLock(pw, data);
+    toast('Veriler yüklendi');
+    view = 'home';
+    render();
+    afterReady();
+  } catch (e) {
+    alert(e.message || 'Yüklenemedi.');
+  }
+}
+
 function renderLockCard() {
   if (store.isLocked()) {
     return `
@@ -1024,7 +1090,6 @@ function renderLockCard() {
       <button class="btn" type="submit">Şifreyi değiştir</button>
     </form>
     <button class="btn" data-action="lock-now">Şimdi kilitle</button>
-    <button class="btn ghost" data-action="lock-off">Şifre kilidini kaldır</button>
   </section>`;
   }
   return `
@@ -1182,7 +1247,7 @@ app.addEventListener('click', (ev) => {
     case 'lock-off': lockOff(); return;
     case 'lock-reset':
       if (confirm('Bu cihazdaki şifreli veriler silinecek. Şifresiz yedeğin yoksa kurtarılamaz. Emin misin?') && confirm('Son kez: silinsin mi?')) {
-        store.clear(); sync.usePlain(); sync.saveSyncConfig(null); data = store.defaultData(); view = 'home'; render();
+        store.clear(); sync.usePlain(); sync.saveSyncConfig(null); data = store.defaultData(); view = 'create'; render();
       }
       return;
     case 'bw-del':
@@ -1236,7 +1301,7 @@ app.addEventListener('click', (ev) => {
       return;
     case 'reset-all':
       if (confirm('TÜM veriler silinecek (geçmiş dahil). Önce yedek almak ister misin? Silmek için Tamam.') && confirm('Emin misin? Bu geri alınamaz.')) {
-        store.clear(); sync.usePlain(); sync.saveSyncConfig(null); data = store.defaultData(); view = 'home'; render();
+        store.clear(); sync.usePlain(); sync.saveSyncConfig(null); data = store.defaultData(); view = 'create'; render();
       }
       return;
     case 'open-ex': {
@@ -1329,6 +1394,10 @@ app.addEventListener('submit', (ev) => {
     }
     S().fiveRm = vals;
     persist(); render();
+  } else if (form.dataset.form === 'create') {
+    createPassword(form);
+  } else if (form.dataset.form === 'restore') {
+    restoreFromGitHub(form);
   } else if (form.dataset.form === 'unlock') {
     unlockWith(String(new FormData(form).get('pw') || ''));
   } else if (form.dataset.form === 'lock-on') {
@@ -1384,7 +1453,7 @@ async function init() {
     return;
   }
   render();
-  if (view === 'lock') app.querySelector('.lock-input')?.focus();
+  if (view === 'lock' || view === 'create') app.querySelector('.lock-input')?.focus();
   else afterReady();
   try { navigator.storage?.persist?.(); } catch { /* yoksay */ }
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
