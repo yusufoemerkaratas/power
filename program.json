@@ -1,0 +1,464 @@
+{
+  "version": 1,
+  "name": "Powerbuilding 4 gün (Ön/Arka)",
+  "days": [
+    {
+      "id": "d1",
+      "name": "Gün 1 – Ön (Ağır)",
+      "exercises": [
+        {
+          "id": "squat",
+          "name": "Squat",
+          "type": "main",
+          "lift": "squat",
+          "equipment": "barbell",
+          "rest": 240
+        },
+        {
+          "id": "bench",
+          "name": "Bench press",
+          "type": "main",
+          "lift": "bench",
+          "equipment": "barbell",
+          "rest": 240
+        },
+        {
+          "id": "leg_press",
+          "name": "Leg press",
+          "type": "double",
+          "sets": 3,
+          "repMin": 8,
+          "repMax": 12,
+          "rpe": [
+            8,
+            8
+          ],
+          "equipment": "machine"
+        },
+        {
+          "id": "db_incline",
+          "name": "Dumbbell incline press",
+          "type": "double",
+          "sets": 3,
+          "repMin": 8,
+          "repMax": 12,
+          "rpe": [
+            8,
+            8
+          ],
+          "equipment": "dumbbell"
+        },
+        {
+          "id": "lateral_raise",
+          "name": "Lateral raise",
+          "type": "double",
+          "sets": 4,
+          "repMin": 12,
+          "repMax": 20,
+          "rpe": [
+            8,
+            9
+          ],
+          "equipment": "dumbbell",
+          "rest": 90
+        },
+        {
+          "id": "cable_crunch",
+          "name": "Cable crunch",
+          "type": "double",
+          "sets": 3,
+          "repMin": 10,
+          "repMax": 15,
+          "rpe": [
+            8,
+            8
+          ],
+          "equipment": "cable",
+          "rest": 90
+        },
+        {
+          "id": "wrist_ext",
+          "name": "Bilek açma (wrist extension)",
+          "type": "light",
+          "sets": 2,
+          "repMin": 15,
+          "repMax": 15,
+          "equipment": "dumbbell",
+          "increment": 1,
+          "note": "Yavaş, dirsek sağlığı. İlerleme zorunlu değil.",
+          "rest": 60
+        },
+        {
+          "id": "curl",
+          "name": "Curl",
+          "type": "double",
+          "sets": 3,
+          "repMin": 10,
+          "repMax": 15,
+          "rpe": [
+            8,
+            8
+          ],
+          "equipment": "dumbbell",
+          "minWeek": 5,
+          "note": "İlk döngüde 5. haftadan sonra, dirsek iyiyse. Hammer tutuş tercih et.",
+          "elbow": true
+        }
+      ]
+    },
+    {
+      "id": "d2",
+      "name": "Gün 2 – Arka (Ağır)",
+      "exercises": [
+        {
+          "id": "deadlift",
+          "name": "Deadlift",
+          "type": "main",
+          "lift": "deadlift",
+          "equipment": "barbell",
+          "rest": 240,
+          "note": "Geri setlerde strap."
+        },
+        {
+          "id": "cs_row",
+          "name": "Göğüs destekli row",
+          "type": "double",
+          "sets": 4,
+          "repMin": 6,
+          "repMax": 10,
+          "rpe": [
+            8,
+            8
+          ],
+          "equipment": "machine",
+          "note": "Nötr tutuş, strap.",
+          "elbow": true
+        },
+        {
+          "id": "pulldown_neutral",
+          "name": "Lat pulldown (nötr tutuş)",
+          "type": "double",
+          "sets": 3,
+          "repMin": 8,
+          "repMax": 12,
+          "rpe": [
+            8,
+            8
+          ],
+          "equipment": "cable",
+          "elbow": true
+        },
+        {
+          "id": "seated_leg_curl",
+          "name": "Oturarak leg curl",
+          "type": "double",
+          "sets": 3,
+          "repMin": 8,
+          "repMax": 12,
+          "rpe": [
+            8,
+            8
+          ],
+          "equipment": "machine"
+        },
+        {
+          "id": "hip_thrust",
+          "name": "Hip thrust",
+          "type": "double",
+          "sets": 3,
+          "repMin": 8,
+          "repMax": 12,
+          "rpe": [
+            8,
+            8
+          ],
+          "equipment": "barbell"
+        },
+        {
+          "id": "face_pull",
+          "name": "Face pull",
+          "type": "double",
+          "sets": 3,
+          "repMin": 15,
+          "repMax": 20,
+          "rpe": [
+            8,
+            8
+          ],
+          "equipment": "cable",
+          "rest": 90
+        },
+        {
+          "id": "pushdown",
+          "name": "Triceps pushdown",
+          "type": "double",
+          "sets": 3,
+          "repMin": 10,
+          "repMax": 15,
+          "rpe": [
+            8,
+            8
+          ],
+          "equipment": "cable",
+          "rest": 90,
+          "elbow": true
+        },
+        {
+          "id": "calf_raise",
+          "name": "Calf raise",
+          "type": "double",
+          "sets": 3,
+          "repMin": 10,
+          "repMax": 15,
+          "rpe": [
+            8,
+            9
+          ],
+          "equipment": "machine",
+          "rest": 90
+        }
+      ]
+    },
+    {
+      "id": "d3",
+      "name": "Gün 3 – Ön (Hacim)",
+      "exercises": [
+        {
+          "id": "pause_squat",
+          "name": "Duraklamalı squat",
+          "type": "double",
+          "sets": 3,
+          "repMin": 5,
+          "repMax": 5,
+          "rpe": [
+            7,
+            7
+          ],
+          "equipment": "barbell",
+          "note": "Dipte 2 sn.",
+          "rest": 180,
+          "variation": true
+        },
+        {
+          "id": "bench_volume",
+          "name": "Bench press (hacim)",
+          "type": "double",
+          "sets": 4,
+          "repMin": 6,
+          "repMax": 8,
+          "rpe": [
+            7,
+            8
+          ],
+          "equipment": "barbell",
+          "lift": "bench",
+          "rest": 180,
+          "variation": true
+        },
+        {
+          "id": "bss",
+          "name": "Bulgarian split squat",
+          "type": "double",
+          "sets": 3,
+          "repMin": 8,
+          "repMax": 10,
+          "rpe": [
+            8,
+            8
+          ],
+          "equipment": "dumbbell",
+          "note": "Her bacak."
+        },
+        {
+          "id": "db_ohp",
+          "name": "Oturarak dumbbell omuz press",
+          "type": "double",
+          "sets": 3,
+          "repMin": 8,
+          "repMax": 10,
+          "rpe": [
+            8,
+            8
+          ],
+          "equipment": "dumbbell"
+        },
+        {
+          "id": "leg_ext",
+          "name": "Leg extension",
+          "type": "double",
+          "sets": 3,
+          "repMin": 10,
+          "repMax": 15,
+          "rpe": [
+            8,
+            9
+          ],
+          "equipment": "machine",
+          "rest": 90
+        },
+        {
+          "id": "hammer_curl",
+          "name": "Hammer curl",
+          "type": "double",
+          "sets": 3,
+          "repMin": 10,
+          "repMax": 15,
+          "rpe": [
+            8,
+            8
+          ],
+          "equipment": "dumbbell",
+          "rest": 90,
+          "elbow": true
+        },
+        {
+          "id": "lateral_raise",
+          "name": "Lateral raise",
+          "type": "double",
+          "sets": 3,
+          "repMin": 12,
+          "repMax": 20,
+          "rpe": [
+            8,
+            9
+          ],
+          "equipment": "dumbbell",
+          "rest": 90
+        },
+        {
+          "id": "wrist_ext",
+          "name": "Bilek açma (wrist extension)",
+          "type": "light",
+          "sets": 2,
+          "repMin": 15,
+          "repMax": 15,
+          "equipment": "dumbbell",
+          "increment": 1,
+          "note": "Yavaş, dirsek sağlığı. İlerleme zorunlu değil.",
+          "rest": 60
+        }
+      ]
+    },
+    {
+      "id": "d4",
+      "name": "Gün 4 – Arka (Hacim)",
+      "exercises": [
+        {
+          "id": "rdl",
+          "name": "Romanian deadlift",
+          "type": "double",
+          "sets": 3,
+          "repMin": 6,
+          "repMax": 8,
+          "rpe": [
+            7,
+            8
+          ],
+          "equipment": "barbell",
+          "note": "Strap.",
+          "rest": 180,
+          "variation": true
+        },
+        {
+          "id": "pulldown",
+          "name": "Lat pulldown",
+          "type": "double",
+          "sets": 3,
+          "repMin": 6,
+          "repMax": 10,
+          "rpe": [
+            8,
+            8
+          ],
+          "equipment": "cable",
+          "note": "5. haftadan sonra barfiks seçeneği.",
+          "elbow": true
+        },
+        {
+          "id": "cable_row",
+          "name": "Kablo row",
+          "type": "double",
+          "sets": 3,
+          "repMin": 8,
+          "repMax": 12,
+          "rpe": [
+            8,
+            8
+          ],
+          "equipment": "cable",
+          "elbow": true
+        },
+        {
+          "id": "lying_leg_curl",
+          "name": "Yatarak leg curl",
+          "type": "double",
+          "sets": 3,
+          "repMin": 10,
+          "repMax": 15,
+          "rpe": [
+            8,
+            8
+          ],
+          "equipment": "machine"
+        },
+        {
+          "id": "oh_ext",
+          "name": "Triceps overhead extension",
+          "type": "double",
+          "sets": 3,
+          "repMin": 10,
+          "repMax": 15,
+          "rpe": [
+            8,
+            8
+          ],
+          "equipment": "cable",
+          "rest": 90,
+          "elbow": true
+        },
+        {
+          "id": "lateral_raise",
+          "name": "Lateral raise",
+          "type": "double",
+          "sets": 3,
+          "repMin": 12,
+          "repMax": 20,
+          "rpe": [
+            8,
+            9
+          ],
+          "equipment": "dumbbell",
+          "rest": 90
+        },
+        {
+          "id": "calf_raise",
+          "name": "Calf raise",
+          "type": "double",
+          "sets": 3,
+          "repMin": 10,
+          "repMax": 15,
+          "rpe": [
+            8,
+            9
+          ],
+          "equipment": "machine",
+          "rest": 90
+        },
+        {
+          "id": "abs_d4",
+          "name": "Ab wheel veya cable crunch",
+          "type": "double",
+          "sets": 3,
+          "repMin": 10,
+          "repMax": 15,
+          "rpe": [
+            8,
+            8
+          ],
+          "equipment": "cable",
+          "rest": 90
+        }
+      ]
+    }
+  ]
+}

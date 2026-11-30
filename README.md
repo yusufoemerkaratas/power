@@ -1,0 +1,84 @@
+# Powerbuilding Takip
+
+Telefondan antrenman takibi ve bir sonraki haftanın ağırlıklarını otomatik hesaplayan statik web uygulaması.
+Sunucu yok; veriler tarayıcıda (localStorage) saklanır. İnternetsiz çalışır (PWA, ana ekrana eklenebilir).
+
+## Özellikler
+- 4 günlük Ön/Arka programı, 9 haftalık döngü (takvime değil **sıraya** göre ilerler)
+- Her sette ağırlık / tekrar / RPE (6–10, 0,5 adım, "kaç tekrar kaldı" karşılığıyla)
+- Her öneride gerekçe: örn. *"Top set 5 tekrar @ RPE 7, hedef 8 → büyük artış (+5 kg → 105 kg)"*
+- Durma sinyali (2 hafta ilerleme yoksa blok/hafif hafta önerisi — otomatik geçiş yapmaz)
+- Dirsek ağrısı (0–10) takibi: 3'ün üzerinde o hareket için artış yapılmaz
+- Dinlenme zamanlayıcısı, geçmiş ve ağırlık/e1RM grafiği, açık/koyu tema
+- JSON yedekleme / geri yükleme, program düzenleme (JSON)
+
+## Dosya yapısı
+```
+index.html, css/style.css, manifest.webmanifest, sw.js, icons/
+program.json              Program verisi (hareketler, set/tekrar/RPE). Kodda sabit değil.
+js/logic/rpe.js           RTS (Tuchscherer) RPE tablosu, e1RM, hedef ağırlık
+js/logic/progression.js   İlerleme kuralları (saf fonksiyonlar)
+js/logic/rounding.js      Aşağı yuvarlama, biçimlendirme
+js/logic/program.js       Program doğrulama
+js/storage.js             localStorage + yedekleme
+js/app.js                 Arayüz
+tests/                    Birim testleri (node:test)
+```
+
+## Hesaplama kuralları (özet)
+**RPE tablosu:** RTS / Mike Tuchscherer tablosu, 1–12 tekrar × RPE 6–10. Tablo "1 tekrar = 1 RPE" yapısında olduğu için tek diziden türetilir (bkz. `js/logic/rpe.js`).
+
+**Başlangıç:** Girilen 5RM = 5 @ RPE 10 kabul edilir → e1RM. 1. hafta = 5 @ RPE 7 = e1RM × %78,6 ≈ 5RM'in %91'i (aşağı yuvarlanır).
+
+**Bloklar:** H1–2: 5 @ RPE 7 · H3–4: 5 @ RPE 8 · H5–8: top 3 @ RPE 8, geri 3 × 4 · H9: hafif hafta (2 × 4 @ RPE 6, e1RM'den).
+Blok değiştiğinde (H3, H5, yeni döngü, elle hafta atlama) ağırlık son top set'in e1RM'inden hesaplanır.
+
+**Top set → gelecek hafta** (fark = gerçek RPE − hedef):
+| Durum | Squat / Deadlift | Bench |
+|---|---|---|
+| fark ≤ −1 | +5 kg | +2,5 kg |
+| −0,5 ≤ fark ≤ 0 | +2,5 kg | +1,25 kg (küçük plaka) / +2,5 kg |
+| fark ≥ +0,5 veya hedef tekrar tutmadı | aynı | aynı |
+| RPE 10 veya "form bozuldu" | −%5 | −%5 |
+
+*Yarım RPE kuralı:* yarım puanlar her zaman daha az artış yönüne yuvarlanır (−0,5 → hedefte, +0,5 → 1 yüksek). Kalori açığında güvenli taraf.
+
+**Geri setler:** top set'in %10 altı. Son geri set RPE ≥ 9 ise sonraki hafta %12,5 (ayarlanabilir); RPE < 9 olunca %10'a döner.
+
+**Çift ilerleme (yardımcılar):** karar son sete göre. Tüm setler aralığın üst sınırında ve son set RPE ≤ hedefin üst ucu (çoğunda 8, "8–9" olanlarda 9) → ağırlık + adım, hedef alt sınır. Son set aralığın altındaysa bir adım azalt. Aksi halde aynı ağırlık, +1 tekrar. RPE girilmediyse artış yok.
+**Sabit tekrarlı (duraklamalı squat 3 × 5):** tüm setler tamam ve son set RPE hedefin altındaysa artır.
+**Hafif hafta:** tüm hareketlerde set sayısı yarıya, yardımcılarda ağırlık aynı, ilerleme hesaplanmaz.
+
+**Yuvarlama:** her zaman aşağı. Halter 2,5 kg (bench için 1,25 kg seçeneği), dumbbell/makine/kablo adımları ayarlardan; hareket bazında da ayarlanabilir.
+
+## Yerelde çalıştırma
+ES modülleri `file://` üzerinden çalışmaz, küçük bir sunucu gerekir:
+```bash
+python3 -m http.server 8080
+```
+Sonra http://localhost:8080 adresini aç.
+
+## Testler
+Node 18+ gerekir, bağımlılık yok:
+```bash
+npm test
+```
+
+## GitHub Pages'te yayınlama
+1. GitHub'da yeni bir depo oluştur (örn. `powerbuilding`) ve bu klasörü gönder:
+   ```bash
+   git remote add origin https://github.com/KULLANICI/powerbuilding.git
+   git push -u origin main
+   ```
+2. Depoda **Settings → Pages → Build and deployment → Source: Deploy from a branch**, Branch: `main`, klasör: `/ (root)` → Save.
+3. Birkaç dakika sonra `https://KULLANICI.github.io/powerbuilding/` adresinde yayında olur.
+4. Telefonda aç → tarayıcı menüsünden **Ana ekrana ekle**.
+
+Güncelleme yayınladığında eski sürümün önbellekte kalmaması için `sw.js` içindeki `CACHE` adını artır (örn. `powerbuilding-v2`).
+
+## Veri güvenliği
+Veriler yalnızca o tarayıcıda durur. Tarayıcı verisini silmek veya başka telefona geçmek her şeyi siler:
+**Ayarlar → JSON yedeği indir** ile düzenli yedek al.
+
+---
+*Bu program genel bir antrenman planıdır, tıbbi tavsiye değildir. Dirsek ağrısı geri gelirse fizyoterapiste başvur.*

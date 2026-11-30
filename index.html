@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Powerbuilding Takip</title>
+  <meta name="description" content="Powerbuilding antrenman takibi ve otomatik ağırlık önerisi">
+  <meta name="theme-color" content="#f6f5f2" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#141414" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Powerbuilding">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main id="app" aria-live="polite"><p class="pad muted">Yükleniyor…</p></main>
+
+  <div id="timer" class="timer" hidden>
+    <span class="label">Dinlenme</span>
+    <span class="t">0:00</span>
+    <button data-t="-15" aria-label="15 saniye azalt">−15</button>
+    <button data-t="30" aria-label="30 saniye ekle">+30</button>
+    <button data-t="stop" aria-label="Zamanlayıcıyı kapat">✕</button>
+  </div>
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <nav class="tabbar" aria-label="Ana menü">
+    <button data-view="home">Antrenman</button>
+    <button data-view="history">Geçmiş</button>
+    <button data-view="settings">Ayarlar</button>
+  </nav>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
