@@ -44,7 +44,15 @@ export async function encryptJSON(obj, key, salt, iterations = ITERATIONS) {
 }
 
 /** Şifreyi çözer. key verilmezse password ile türetilir. Yanlış şifrede Error fırlatır. */
+export const MIN_ITERATIONS = 100000;
+export const MAX_ITERATIONS = 5000000;
+
 export async function decryptJSON(env, { key, password } = {}) {
+  if (!key) {
+    // Dışarıdan gelen (GitHub/dosya) zarfın tur sayısı: çok düşük = zayıflatma, çok yüksek = kilitleme saldırısı
+    const it = Number(env.iter) || ITERATIONS;
+    if (it < MIN_ITERATIONS || it > MAX_ITERATIONS) throw new Error('Şifreli veri geçersiz parametre içeriyor.');
+  }
   const k = key || (await deriveKey(password, unb64(env.salt), env.iter || ITERATIONS));
   try {
     const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(env.iv) }, k, unb64(env.ct));

@@ -1,42 +1,122 @@
 // İki cihazın verisini birleştirir (telefon + bilgisayar). Saf fonksiyon.
-// - Antrenmanlar: id'ye göre birleşim (hiçbiri kaybolmaz).
-// - Tartılar: tarihe göre birleşim; aynı gün iki farklı değer varsa daha yeni kaydedilen taraf kazanır.
-// - İlerleme durumu, sıra, ayarlar, program: en son antrenmanı içeren taraftan
-//   (eşitse en son kaydedilen taraftan) alınır; çünkü ilerleme o antrenmanla hesaplandı.
-// - Devam eden antrenman (draft) her zaman yerel kalır.
+//
+// Bölüm bazlı "son yazan kazanır" + silme işaretleri (tombstone):
+// - Antrenmanlar: id'ye göre birleşim; silinmiş (geri alınmış) id'ler her iki taraftan da çıkarılır.
+// - Tartılar: tarih başına, kaydın kendi zaman damgası (at) büyük olan kazanır; silme işareti
+//   kayıttan yeniyse kayıt düşer. (at yoksa: o tarafın updatedAt'i)
+// - Ayarlar (settingsAt), program (programAt), ilerleme = exState + sıra (progressAt):
+//   her biri kendi zaman damgasıyla bağımsız seçilir. Damga yoksa (eski veri) ilerleme için
+//   en son antrenmanı içeren taraf, sonra updatedAt.
+// - Devam eden antrenman (draft) ve geri alma bilgisi (lastUndo) cihaza özeldir: yerel kalır.
+// Zaman damgaları uygulamada monoton üretilir (bkz. stamp), saat farkı sırayı bozmaz.
 
-const lastSessionId = (d) => (d.sessions || []).reduce((m, s) => Math.max(m, s.id || 0), 0);
+const num = (x) => (Number.isFinite(x) ? x : 0);
+
+function unionMax(a = {}, b = {}) {
+  const out = { ...a };
+  for (const [k, v] of Object.entries(b || {})) out[k] = Math.max(num(out[k]), num(v));
+  return out;
+}
+
+const lastSessionId = (sessions) => (sessions || []).reduce((m, s) => Math.max(m, s.id || 0), 0);
+
+/** Verideki en büyük zaman damgası (monoton damga üretmek için). */
+export function maxStamp(d) {
+  if (!d) return 0;
+  let m = Math.max(num(d.updatedAt), num(d.settingsAt), num(d.programAt), num(d.progressAt));
+  for (const e of d.bodyweight || []) m = Math.max(m, num(e.at));
+  const t = d.tombstones || {};
+  for (const v of Object.values(t.sessions || {})) m = Math.max(m, num(v));
+  for (const v of Object.values(t.bodyweight || {})) m = Math.max(m, num(v));
+  return m;
+}
+
+/** Monoton zaman damgası: cihaz saati geri olsa bile bilinen en büyük damgadan büyük. */
+export function stamp(d, now = Date.now()) {
+  return Math.max(now, maxStamp(d) + 1);
+}
 
 export function mergeData(local, remote) {
   if (!remote) return local;
   if (!local) return remote;
-  const lu = local.updatedAt || 0;
-  const ru = remote.updatedAt || 0;
-  const ls = lastSessionId(local);
-  const rs = lastSessionId(remote);
-  const winner = rs > ls || (rs === ls && ru > lu) ? remote : local;
-  const newer = ru > lu ? remote : local;
-  const older = newer === remote ? local : remote;
+  const lu = num(local.updatedAt);
+  const ru = num(remote.updatedAt);
 
+  const tombstones = {
+    sessions: unionMax(local.tombstones?.sessions, remote.tombstones?.sessions),
+    bodyweight: unionMax(local.tombstones?.bodyweight, remote.tombstones?.bodyweight),
+  };
+  const deleted = (s) => Object.prototype.hasOwnProperty.call(tombstones.sessions, String(s.id));
+
+  // Antrenmanlar
   const sessions = new Map();
-  for (const s of [...(local.sessions || []), ...(remote.sessions || [])]) if (s && !sessions.has(s.id)) sessions.set(s.id, s);
+  for (const s of [...(local.sessions || []), ...(remote.sessions || [])]) {
+    if (s && !sessions.has(s.id) && !deleted(s)) sessions.set(s.id, s);
+  }
+  const mergedSessions = [...sessions.values()].sort((a, b) => a.id - b.id);
 
+  // Tartılar
   const bw = new Map();
-  for (const e of older.bodyweight || []) bw.set(e.date, e);
-  for (const e of newer.bodyweight || []) bw.set(e.date, e);
+  const consider = (e, sideAt) => {
+    if (!e || !e.date) return;
+    const at = num(e.at) || sideAt;
+    const cur = bw.get(e.date);
+    if (!cur || at > cur.at) bw.set(e.date, { e, at });
+  };
+  for (const e of local.bodyweight || []) consider(e, lu);
+  for (const e of remote.bodyweight || []) consider(e, ru);
+  const bodyweight = [...bw.entries()]
+    .filter(([date, x]) => !(num(tombstones.bodyweight[date]) >= x.at))
+    .map(([, x]) => x.e)
+    .sort((a, b) => a.date.localeCompare(b.date));
 
-  return {
-    ...winner,
-    sessions: [...sessions.values()].sort((a, b) => a.id - b.id),
-    bodyweight: [...bw.values()].sort((a, b) => a.date.localeCompare(b.date)),
+  // Bölüm kazananları (eşitlikte yerel)
+  const pick = (field) => (num(remote[field]) > num(local[field]) ? remote : local);
+  const settingsSide = pick('settingsAt');
+  const programSide = pick('programAt');
+  let progressSide;
+  if (num(local.progressAt) || num(remote.progressAt)) progressSide = pick('progressAt');
+  else {
+    // Eski veri: en son (silinmemiş) antrenmanı içeren taraf, sonra updatedAt
+    const alive = (dd) => (dd.sessions || []).filter((s) => !deleted(s));
+    const ls = lastSessionId(alive(local));
+    const rs = lastSessionId(alive(remote));
+    progressSide = rs > ls || (rs === ls && ru > lu) ? remote : local;
+  }
+
+  const out = {
+    ...local,
+    settings: settingsSide.settings ?? local.settings,
+    program: programSide.program ?? null,
+    exState: progressSide.exState || {},
+    position: progressSide.position ?? local.position,
+    sessions: mergedSessions,
+    bodyweight,
+    tombstones,
     draft: local.draft ?? null,
-    lastUndo: winner === local ? local.lastUndo ?? null : null,
+    lastUndo: progressSide === local ? local.lastUndo ?? null : null,
     updatedAt: Math.max(lu, ru),
   };
+  for (const [k, side] of [['settingsAt', settingsSide], ['programAt', programSide], ['progressAt', progressSide]]) {
+    if (num(side[k])) out[k] = side[k]; else delete out[k];
+  }
+  return out;
 }
 
-/** İçerik karşılaştırması (updatedAt ve draft hariç). */
+/** Anahtar sırasından bağımsız JSON (iki cihazda alan sırası farklı olabilir). */
+function stableStringify(v) {
+  if (v === undefined) return 'null';
+  if (v === null || typeof v !== 'object') return JSON.stringify(v);
+  if (Array.isArray(v)) return `[${v.map(stableStringify).join(',')}]`;
+  return `{${Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${stableStringify(v[k])}`).join(',')}}`;
+}
+
+/** İçerik karşılaştırması (cihaza özel alanlar ve updatedAt hariç). */
 export function sameContent(a, b) {
-  const strip = (d) => JSON.stringify({ ...d, updatedAt: 0, draft: null, lastUndo: null, app: undefined, exportedAt: undefined });
-  return strip(a) === strip(b);
+  if (!a || !b) return false;
+  const strip = (d) => {
+    const { updatedAt, draft, lastUndo, app, exportedAt, ...rest } = d;
+    return rest;
+  };
+  return stableStringify(strip(a)) === stableStringify(strip(b));
 }

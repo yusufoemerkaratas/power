@@ -9,7 +9,7 @@ import { validateProgram, uniqueExercises } from './logic/program.js';
 import * as store from './storage.js';
 import * as sync from './sync.js';
 import * as bw from './logic/bodyweight.js';
-import { mergeData, sameContent } from './logic/merge.js';
+import { mergeData, sameContent, stamp } from './logic/merge.js';
 import { daysBetween, gapAdjust, upcomingWeeks, projectMain, isNewRecord } from './logic/schedule.js';
 
 const RPES = [6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10];
@@ -34,24 +34,28 @@ const num = (v) => {
 const program = () => data.program || defaultProgram;
 const S = () => data.settings;
 const persist = (touch = true) => {
-  if (touch) data.updatedAt = Date.now();
+  if (touch) data.updatedAt = stamp(data);
   if (!store.save(data)) toast('Kaydedilemedi! Depolama dolu olabilir; yedek al.');
 };
+/** Bir bölümün değiştiğini işaretle (cihazlar arası birleştirmede o bölümün kazananını belirler). */
+const mark = (...sections) => { const t = stamp(data); for (const x of sections) data[`${x}At`] = t; };
 store.setExtraProvider(() => ({ sync: sync.loadSyncConfig() }));
-let enteredPassword = null;
-const askPassword = async () => {
-  const pw = prompt('GitHub\'daki / yedekteki veriler şifreli. Şifreni gir:');
-  enteredPassword = pw || null;
-  return pw;
-};
-/** Şifreli veri yüklendiyse ve bu cihazda kilit kapalıysa: aynı şifreyle kilidi aç (şifresiz yazılmasın). */
-async function adoptLockIfNeeded() {
-  if (store.isLocked() || !enteredPassword) return;
-  const pw = enteredPassword;
-  enteredPassword = null;
+store.setSaveErrorHandler((e) => {
+  console.error(e);
+  toast(/quota/i.test(String(e?.name || e?.message)) ? 'Kaydedilemedi: tarayıcı depolaması dolu! Hemen JSON yedeği al.' : 'Kaydedilemedi! Hemen JSON yedeği al.');
+});
+const askPassword = async () => prompt('GitHub\'daki veriler farklı bir şifreyle şifrelenmiş (şifre başka cihazda değiştirilmiş olabilir). Güncel şifreni gir:');
+/**
+ * Uzak veri farklı bir şifreyle açıldıysa (başka cihazda şifre değişmiş): bu cihaz da o şifreye geçer,
+ * böylece eski şifreyle yeniden yazıp değişikliği geri almaz.
+ */
+async function adoptPassword(pw) {
+  if (!pw) return;
+  if (store.isLocked() && pw === store.lockInfo()?.password) return;
+  if (store.isLocked() && (store.lockInfo()?.previous || []).includes(pw)) return; // bu cihazdaki eski şifre: yeni şifre geçerli kalır
   sync.useMemory(sync.loadSyncConfig(), () => persist(false));
   await store.enableLock(pw, data);
-  toast('Veriler şifreli olduğu için bu cihazda da şifre kilidi açıldı');
+  toast('Şifren başka cihazda değiştirilmiş; bu cihazda da yeni şifre geçerli.');
 }
 const fmtDate = (iso) => new Date(iso).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' });
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -466,6 +470,7 @@ function finishWorkout() {
   data.lastUndo = { sessionId: session.id, ...undo };
   data.position = advancePosition(d.pos, program().days.length);
   data.draft = null;
+  mark('progress');
   persist();
   stopTimer();
   autoSync();
@@ -801,7 +806,7 @@ function swapExercise(ei, name) {
     def = { ...orig, id: `${orig.id}__${slug(name)}`, name, note: '', minWeek: undefined };
     e.origDef = orig;
     const list = (S().alternatives[orig.id] ||= []);
-    if (!list.includes(name)) { list.unshift(name); list.splice(6); }
+    if (!list.includes(name)) { list.unshift(name); list.splice(6); mark('settings'); }
   }
   const plan = planDouble(def, data.exState[def.id], d.pos.week);
   e.def = def;
@@ -817,6 +822,14 @@ function swapExercise(ei, name) {
 // ---------------------------------------------------------------------------
 // Son antrenmanı geri al
 // ---------------------------------------------------------------------------
+/** Hafta/sıra elle değişince ana hareketler e1RM'den yeniden hesaplansın (kayıtlı haftalık ağırlık geçersiz). */
+function clearMainPlans() {
+  for (const ex of uniqueExercises(program()).filter((e) => e.type === 'main')) {
+    const st = data.exState[ex.id];
+    if (st) data.exState[ex.id] = { ...st, forWeek: null, weight: null, stallCount: 0 };
+  }
+}
+
 function undoLast() {
   const u = data.lastUndo;
   if (!u) return;
@@ -825,6 +838,10 @@ function undoLast() {
   data.exState = u.exState;
   data.position = u.position;
   data.sessions = data.sessions.filter((x) => x.id !== u.sessionId);
+  // Silme işareti: GitHub'daki/diğer cihazdaki kopya bu antrenmanı geri getirmesin
+  data.tombstones = data.tombstones || { sessions: {}, bodyweight: {} };
+  data.tombstones.sessions[String(u.sessionId)] = stamp(data);
+  mark('progress');
   data.draft = u.draft;
   data.draft.openEx = null;
   data.lastUndo = null;
@@ -963,21 +980,35 @@ function saveSettings(form) {
     const v = num(f.get(`five_${l}`));
     return (v > 0 && v !== s.fiveRm[l]) || newRir !== (s.fiveRmRir ?? 2);
   });
-  if (changed.length && confirm('Başlangıç ağırlığı değişti. Ana hareketlerin ağırlıkları bununla yeniden hesaplansın mı?')) {
+  let progressChanged = false;
+  if (changed.length) {
+    const recal = confirm('Başlangıç ağırlığı değişti. Ana hareketlerin ağırlıkları bununla yeniden hesaplansın mı?\n(İptal: değer kaydedilir ama mevcut ağırlıklara dokunulmaz.)');
     s.fiveRmRir = newRir;
     for (const l of changed) {
       const v = num(f.get(`five_${l}`));
       if (v > 0) s.fiveRm[l] = v;
+      if (!recal) continue;
       for (const m of uniqueExercises(program()).filter((e) => e.type === 'main' && e.lift === l)) {
         data.exState[m.id] = recalibrateMain(data.exState[m.id], s.fiveRm[l], newRir);
       }
+      progressChanged = true;
     }
   }
   const c = num(f.get('cycle')), w = num(f.get('week')), d = num(f.get('day'));
-  if (c >= 1 && w >= 1 && w <= CYCLE_WEEKS && d >= 0) data.position = { cycle: Math.round(c), week: Math.round(w), day: Math.round(d) };
+  if (!data.draft && c >= 1 && w >= 1 && w <= CYCLE_WEEKS && d >= 0 && d < program().days.length) {
+    const np = { cycle: Math.round(c), week: Math.round(w), day: Math.round(d) };
+    if (JSON.stringify(np) !== JSON.stringify(data.position)) {
+      if (np.week !== data.position.week || np.cycle !== data.position.cycle) clearMainPlans();
+      data.position = np;
+      progressChanged = true;
+    }
+  }
+  mark('settings');
+  if (progressChanged) mark('progress');
   persist();
   toast('Ayarlar kaydedildi');
   render();
+  autoSync();
 }
 
 
@@ -1022,51 +1053,72 @@ function renderSyncCard() {
 }
 
 let syncing = false;
+let syncAgain = false;
 let lastPull = 0;
+
+/** Kullanıcı bir alana yazarken ekranı yeniden çizme (yazdığı silinmesin). */
+function safeRender() {
+  const el = document.activeElement;
+  if (el && app.contains(el) && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
+  if (view === 'settings') { const c = document.getElementById('sync'); if (c) { c.outerHTML = renderSyncCard(); return; } }
+  if (view !== 'workout') render();
+}
+
 /**
- * GitHub ile eşitle: önce uzaktakini çek, bu cihazdakiyle birleştir (antrenman ve tartılar
- * kaybolmaz), sonra birleşmiş hali geri yaz. Telefon + bilgisayar birlikte kullanılabilir.
+ * GitHub ile eşitle: uzaktakini çek (sürüm kimliğiyle), bu cihazdakiyle birleştir, birleşimi yaz.
+ * Arada başka cihaz yazdıysa GitHub reddeder; o zaman baştan çekip yeniden birleştirir (en fazla 3 kez).
+ * Eşitleme sürerken yeni bir istek gelirse kaybolmaz, bitince tekrar çalışır.
  */
 async function syncNow(manual = false) {
   const c = sync.loadSyncConfig();
-  if (!c || syncing || !data) return;
+  if (!c || !data) return;
+  if (syncing) { syncAgain = true; return; }
   syncing = true;
   let msg = null;
   let ok = false;
   try {
-    const txt = await sync.pullText(c);
-    let remote = null;
-    let remoteEncrypted = false;
-    if (txt) {
-      const raw = JSON.parse(txt);
-      remoteEncrypted = raw?.enc === 'AES-GCM';
-      remote = store.migrate(await store.unwrap(raw, askPassword));
-    }
-    await adoptLockIfNeeded();
-    const merged = mergeData(data, remote);
-    if (!sameContent(merged, data)) {
-      data = merged;
-      persist(false);
-      if (view !== 'workout') render();
-      toast('Diğer cihazdaki kayıtlar eklendi');
-    }
-    // Kilit durumu değiştiyse (şifre açıldı/kaldırıldı) içerik aynı olsa da yeniden yaz
-    const remoteIsSame = remote && remoteEncrypted === store.isLocked() && sameContent(merged, remote) && (remote.updatedAt || 0) >= (merged.updatedAt || 0);
-    if (!remoteIsSame) {
-      const r = await sync.pushData(c, await store.wrapForExport(data));
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const file = await sync.pullFile(c);
+      let remote = null;
+      let remoteEnc = false;
+      let usedPw = null;
+      if (file?.text) {
+        const raw = JSON.parse(file.text);
+        remoteEnc = raw?.enc === 'AES-GCM';
+        const { data: rd, password } = await store.unwrap(raw, askPassword);
+        await adoptPassword(password);
+        usedPw = password;
+        remote = store.migrate(rd);
+      }
+      const merged = mergeData(data, remote);
+      if (!sameContent(merged, data)) {
+        data = merged;
+        persist(false);
+        safeRender();
+        toast('Diğer cihazdaki kayıtlar eklendi');
+      }
+      // Yazmaya gerek var mı? İçerik aynı VE uzaktaki kopya GÜNCEL şifreyle açılıyorsa hayır
+      // (tuz cihazdan cihaza farklıdır; önemli olan şifre — eski şifreyle açıldıysa yeniden yazılır)
+      const keyOk = store.isLocked() ? remoteEnc && usedPw === store.lockInfo()?.password : !remoteEnc;
+      if (remote && keyOk && sameContent(merged, remote)) { ok = true; msg = 'GitHub ile eşit.'; break; }
+      const r = await sync.pushData(c, await store.wrapForExport(data), file?.sha ?? null);
+      if (r.conflict) { msg = r.message; continue; } // başka cihaz yazdı: yeniden çek ve birleştir
       ok = r.ok; msg = r.message;
-    } else { ok = true; msg = 'GitHub ile eşit.'; }
+      break;
+    }
   } catch (e) {
-    msg = !navigator.onLine || e?.message === 'Failed to fetch' ? 'İnternet yok; sonra tekrar denenecek.' : (e?.message || 'Eşitleme başarısız.');
+    msg = e?.message || 'Eşitleme başarısız.';
   }
   syncing = false;
   lastPull = Date.now();
   const now = sync.loadSyncConfig();
-  if (!now) return;
-  if (ok) { now.lastSync = new Date().toISOString(); now.pending = false; } else now.pending = true;
-  sync.saveSyncConfig(now);
-  if (manual || !ok) toast(ok ? msg : `GitHub: ${msg}`);
-  if (view === 'settings') render();
+  if (now) {
+    if (ok) { now.lastSync = new Date().toISOString(); now.pending = false; } else now.pending = true;
+    sync.saveSyncConfig(now);
+    if (manual || !ok) toast(ok ? msg : `GitHub: ${msg}`);
+    if (view === 'settings') { const card = document.getElementById('sync'); if (card) card.outerHTML = renderSyncCard(); }
+  }
+  if (syncAgain) { syncAgain = false; syncNow(); }
 }
 const autoSync = syncNow;
 
@@ -1090,11 +1142,15 @@ async function syncPull() {
   const c = sync.loadSyncConfig();
   if (!c) return;
   try {
-    const txt = await sync.pullText(c);
-    if (!txt) { alert('GitHub\'da henüz kayıt yok.'); return; }
-    const d = store.migrate(await store.unwrap(JSON.parse(txt), askPassword));
+    const file = await sync.pullFile(c);
+    if (!file?.text) { alert('GitHub\'da henüz kayıt yok.'); return; }
+    const { data: rd, password } = await store.unwrap(JSON.parse(file.text), askPassword);
+    const d = store.migrate(rd);
     if (!confirm(`GitHub'da ${d.sessions.length} antrenman var (bu cihazda ${data.sessions.length}). Bu cihazdaki veriler tamamen bununla değiştirilsin mi?`)) return;
-    data = { ...d, draft: data.draft }; persist(false); await adoptLockIfNeeded(); toast('GitHub\'dan yüklendi'); view = 'home'; render();
+    data = { ...d, draft: data.draft, lastUndo: null };
+    persist(false);
+    await adoptPassword(password);
+    toast('GitHub\'dan yüklendi'); view = 'home'; render();
   } catch (e) { alert(e.message || 'Yüklenemedi.'); }
 }
 
@@ -1171,8 +1227,10 @@ async function restoreFromGitHub(form) {
     const txt = await sync.pullText(cfg);
     if (!txt) { alert('GitHub\'da henüz veri yok. Önce diğer cihazda bir antrenman veya ayar kaydet.'); return; }
     toast('Şifre çözülüyor…');
-    const d = store.migrate(await store.unwrap(JSON.parse(txt), async () => pw));
-    data = d;
+    const d = store.migrate((await store.unwrap(JSON.parse(txt), async () => pw)).data);
+    // Bu cihazda daha önce girilmiş veri varsa silme, birleştir
+    const hasLocal = data && (data.sessions.length || data.bodyweight.length || hasStart());
+    data = hasLocal ? mergeData(data, d) : d;
     sync.useMemory({ ...cfg, lastSync: new Date().toISOString() }, () => persist(false));
     await store.enableLock(pw, data);
     toast('Veriler yüklendi');
@@ -1224,7 +1282,11 @@ async function setPassword(form, mode) {
   await store.enableLock(p1, data);
   toast(mode === 'on' ? 'Şifre kilidi açıldı' : 'Şifre değiştirildi');
   render();
-  syncNow();
+  // GitHub'daki kopya eski şifreyle: bellekteki eski şifreyle açılıp yeni şifreyle yeniden yazılır
+  if (sync.loadSyncConfig()) {
+    await syncNow(true);
+    toast(sync.loadSyncConfig()?.pending ? 'Şifre değişti ama GitHub güncellenemedi; internet gelince tekrar denenecek. Uygulamayı kapatma.' : 'Şifre değişti; GitHub yedeği yeni şifreyle güncellendi. Diğer cihaz bir kez yeni şifreyi soracak.');
+  }
 }
 
 async function lockOff() {
@@ -1351,7 +1413,7 @@ app.addEventListener('click', (ev) => {
     case 'home': view = 'home'; return render();
     case 'go': view = btn.dataset.view; return render();
     case 'undo': undoLast(); return;
-    case 'lock-now': location.reload(); return;
+    case 'lock-now': store.flush().then(() => location.reload()); return;
     case 'lock-off': lockOff(); return;
     case 'lock-reset':
       if (confirm('Bu cihazdaki şifreli veriler silinecek. Şifresiz yedeğin yoksa kurtarılamaz. Emin misin?') && confirm('Son kez: silinsin mi?')) {
@@ -1359,7 +1421,12 @@ app.addEventListener('click', (ev) => {
       }
       return;
     case 'bw-del':
-      if (confirm('Bu tartı kaydı silinsin mi?')) { data.bodyweight = data.bodyweight.filter((x) => x.date !== btn.dataset.date); persist(); render(); }
+      if (confirm('Bu tartı kaydı silinsin mi?')) {
+        data.bodyweight = data.bodyweight.filter((x) => x.date !== btn.dataset.date);
+        data.tombstones = data.tombstones || { sessions: {}, bodyweight: {} };
+        data.tombstones.bodyweight[btn.dataset.date] = stamp(data);
+        persist(); render(); autoSync();
+      }
       return;
     case 'swap-toggle': {
       const e = data.draft.exercises[+btn.dataset.ei];
@@ -1384,16 +1451,18 @@ app.addEventListener('click', (ev) => {
       if (confirm('Antrenman silinsin mi? Girilen setler kaybolur.')) { data.draft = null; persist(); stopTimer(); view = 'home'; render(); }
       return;
     case 'skip-day':
-      if (confirm(`"${currentDay().name}" atlanıp sıradaki güne geçilsin mi?`)) { data.position = advancePosition(data.position, program().days.length); persist(); render(); }
+      if (data.draft) { toast('Önce devam eden antrenmanı bitir veya iptal et'); return; }
+      if (confirm(`"${currentDay().name}" atlanıp sıradaki güne geçilsin mi?`)) { data.position = advancePosition(data.position, program().days.length); mark('progress'); persist(); render(); autoSync(); }
       return;
     case 'jump': {
+      if (data.draft) { toast('Önce devam eden antrenmanı bitir veya iptal et'); return; }
       const w = +btn.dataset.week;
-      if (!confirm(`Hafta ${w}'e geçilsin mi? Ağırlıklar e1RM üzerinden yeniden hesaplanır.`)) return;
+      if (!confirm(`Hafta ${w}'e geçilsin mi? Ana hareket ağırlıkları e1RM üzerinden yeniden hesaplanır.`)) return;
       data.position = { ...data.position, week: w, day: 0 };
-      for (const st of Object.values(data.exState)) if (st && 'stallCount' in st) st.stallCount = 0;
-      persist(); render(); return;
+      clearMainPlans();
+      mark('progress'); persist(); render(); autoSync(); return;
     }
-    case 'dismiss-stall': { const st = data.exState[btn.dataset.id]; if (st) st.stallCount = 0; persist(); render(); return; }
+    case 'dismiss-stall': { const st = data.exState[btn.dataset.id]; if (st) st.stallCount = 0; mark('progress'); persist(); render(); return; }
     case 'export': store.exportJson({ ...data }); return;
     case 'save-program': {
       let p;
@@ -1401,11 +1470,11 @@ app.addEventListener('click', (ev) => {
       const errs = validateProgram(p);
       if (errs.length) { alert(`Program geçersiz:\n• ${errs.slice(0, 8).join('\n• ')}`); return; }
       data.program = p;
-      if (data.position.day >= p.days.length) data.position.day = 0;
-      persist(); toast('Program kaydedildi'); render(); return;
+      if (data.position.day >= p.days.length) { data.position.day = 0; mark('progress'); }
+      mark('program'); persist(); toast('Program kaydedildi'); render(); autoSync(); return;
     }
     case 'reset-program':
-      if (confirm('Varsayılan programa dönülsün mü?')) { data.program = null; data.position.day %= defaultProgram.days.length; persist(); render(); }
+      if (confirm('Varsayılan programa dönülsün mü?')) { data.program = null; data.position.day %= defaultProgram.days.length; mark('program', 'progress'); persist(); render(); autoSync(); }
       return;
     case 'reset-all':
       if (confirm('TÜM veriler silinecek (geçmiş dahil). Önce yedek almak ister misin? Silmek için Tamam.') && confirm('Emin misin? Bu geri alınamaz.')) {
@@ -1489,7 +1558,9 @@ app.addEventListener('change', (ev) => {
       try {
         const d = await store.parseBackup(txt, askPassword);
         if (!confirm(`Yedekte ${d.sessions.length} antrenman var. Mevcut veriler bununla değiştirilsin mi?`)) return;
-        data = d; persist(); await adoptLockIfNeeded(); view = 'home'; toast('Yedek yüklendi'); render(); syncNow();
+        data = { ...d, draft: data.draft, lastUndo: null };
+        mark('settings', 'program', 'progress');
+        persist(); view = 'home'; toast('Yedek yüklendi'); render(); syncNow();
       } catch (e) { alert(e.message); }
     });
   }
@@ -1508,7 +1579,8 @@ app.addEventListener('submit', (ev) => {
     }
     S().fiveRm = vals;
     S().fiveRmRir = Number(f.get('rir') ?? 2);
-    persist(); render();
+    mark('settings');
+    persist(); render(); autoSync();
   } else if (form.dataset.form === 'create') {
     createPassword(form);
   } else if (form.dataset.form === 'restore') {
@@ -1522,7 +1594,7 @@ app.addEventListener('submit', (ev) => {
   } else if (form.dataset.form === 'bw') {
     const kg = num(new FormData(form).get('kg'));
     if (!(kg > 20 && kg < 400)) { toast('Geçerli bir kilo gir (örn. 84,5)'); return; }
-    data.bodyweight = bw.upsert(data.bodyweight, today(), round2(kg));
+    data.bodyweight = bw.upsert(data.bodyweight, today(), round2(kg), stamp(data));
     persist(); autoSync(); toast('Kaydedildi'); render();
   } else if (form.dataset.form === 'settings') {
     saveSettings(form);

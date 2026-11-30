@@ -8,13 +8,15 @@ const toTime = (d) => new Date(`${d}T12:00:00Z`).getTime();
 /** Tarihe göre sıralı, gün başına tek kayıt (sonuncusu geçerli). */
 export function normalize(entries) {
   const map = new Map();
-  for (const e of entries || []) if (e && e.date && e.kg > 0) map.set(e.date, Number(e.kg));
-  return [...map.entries()].map(([date, kg]) => ({ date, kg })).sort((a, b) => a.date.localeCompare(b.date));
+  for (const e of entries || []) {
+    if (e && e.date && e.kg > 0) map.set(e.date, e.at ? { date: e.date, kg: Number(e.kg), at: e.at } : { date: e.date, kg: Number(e.kg) });
+  }
+  return [...map.values()].sort((a, b) => a.date.localeCompare(b.date));
 }
 
-/** Bir kayıt ekler/günceller (aynı gün varsa değiştirir). */
-export function upsert(entries, date, kg) {
-  return normalize([...(entries || []).filter((e) => e.date !== date), { date, kg }]);
+/** Bir kayıt ekler/günceller (aynı gün varsa değiştirir). at: kaydın zamanı (cihazlar arası birleştirme). */
+export function upsert(entries, date, kg, at) {
+  return normalize([...(entries || []).filter((e) => e.date !== date), at ? { date, kg, at } : { date, kg }]);
 }
 
 /** endDate dahil, geriye doğru `days` gün içindeki kayıtların ortalaması. */

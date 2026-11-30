@@ -39,3 +39,51 @@ test('İçerik karşılaştırma updatedAt ve draft\'ı yok sayar', () => {
   assert.ok(sameContent(base({ updatedAt: 1 }), base({ updatedAt: 2, draft: { y: 1 } })));
   assert.ok(!sameContent(base(), base({ sessions: [{ id: 1 }] })));
 });
+
+// --- Denetimde bulunan senaryolar ------------------------------------------------------------
+import { stamp, maxStamp } from '../js/logic/merge.js';
+
+test('Geri alınan antrenman diğer taraftan geri gelmez; ilerleme geri alınan taraftan', () => {
+  const remote = base({ updatedAt: 100, sessions: [{ id: 1 }, { id: 2 }], exState: { sq: { weight: 105 } }, progressAt: 100, position: { cycle: 1, week: 1, day: 2 } });
+  const local = base({ updatedAt: 200, sessions: [{ id: 1 }], tombstones: { sessions: { 2: 200 }, bodyweight: {} }, exState: { sq: { weight: 100 } }, progressAt: 200, position: { cycle: 1, week: 1, day: 1 } });
+  const m = mergeData(local, remote);
+  assert.deepEqual(m.sessions.map((s) => s.id), [1]);
+  assert.equal(m.exState.sq.weight, 100);
+  assert.equal(m.position.day, 1);
+  // Ters yönde de (diğer cihaz bu birleşimi alınca) silinmiş kalır
+  assert.deepEqual(mergeData(remote, m).sessions.map((s) => s.id), [1]);
+});
+
+test('Silinen tartı geri gelmez; sonradan aynı güne yeni tartı girilirse görünür', () => {
+  const remote = base({ updatedAt: 100, bodyweight: [{ date: '2026-12-01', kg: 58, at: 100 }] });
+  const local = base({ updatedAt: 150, bodyweight: [], tombstones: { sessions: {}, bodyweight: { '2026-12-01': 150 } } });
+  assert.deepEqual(mergeData(local, remote).bodyweight, []);
+  const later = base({ updatedAt: 300, bodyweight: [{ date: '2026-12-01', kg: 85, at: 300 }] });
+  assert.deepEqual(mergeData(local, later).bodyweight, [{ date: '2026-12-01', kg: 85, at: 300 }]);
+});
+
+test('Bir cihazdaki ayar değişikliği diğerinin antrenmanıyla ezilmez', () => {
+  const B = base({ updatedAt: 100, settings: { restMain: 180 }, settingsAt: 100, sessions: [{ id: 1 }] });
+  const A = base({ updatedAt: 200, settings: { restMain: 240 }, settingsAt: 50, sessions: [{ id: 1 }, { id: 2 }], progressAt: 200, exState: { x: 1 } });
+  const m = mergeData(A, B);
+  assert.equal(m.settings.restMain, 180);
+  assert.deepEqual(m.exState, { x: 1 });
+  assert.deepEqual(m.sessions.map((s) => s.id), [1, 2]);
+});
+
+test('Aynı gün tartı düzeltmesi: kaydın kendi zamanı belirler (taslak dokunuşları değil)', () => {
+  const A = base({ updatedAt: 999, bodyweight: [{ date: '2026-12-01', kg: 84, at: 100 }] });
+  const B = base({ updatedAt: 200, bodyweight: [{ date: '2026-12-01', kg: 84.5, at: 200 }] });
+  assert.equal(mergeData(A, B).bodyweight[0].kg, 84.5);
+});
+
+test('Monoton damga: cihaz saati geride olsa da sıra korunur', () => {
+  const d = base({ updatedAt: 5000, settingsAt: 6000 });
+  assert.equal(maxStamp(d), 6000);
+  assert.equal(stamp(d, 1000), 6001);
+  assert.equal(stamp(d, 9000), 9000);
+});
+
+test('İçerik karşılaştırması alan sırasından bağımsız', () => {
+  assert.ok(sameContent({ a: 1, b: { x: 1, y: 2 } }, { b: { y: 2, x: 1 }, a: 1 }));
+});

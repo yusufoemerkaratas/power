@@ -44,23 +44,37 @@ export function fromBase64(b64) {
   return new TextDecoder().decode(bytes);
 }
 
-async function gh(cfg, path, opts = {}) {
-  const res = await fetch(`${API}${path}`, {
-    ...opts,
-    headers: {
-      Accept: 'application/vnd.github+json',
-      Authorization: `Bearer ${cfg.token}`,
-      'X-GitHub-Api-Version': '2022-11-28',
-      ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
-    },
-    cache: 'no-store',
-  });
-  return res;
+const TIMEOUT_MS = 20000;
+
+async function gh(cfg, path, opts = {}, accept = 'application/vnd.github+json') {
+  // Takılan bağlantı (zayıf mobil ağ, giriş portalı) eşitlemeyi sonsuza dek kilitlemesin
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  try {
+    return await fetch(`${API}${path}`, {
+      ...opts,
+      signal: ctrl.signal,
+      headers: {
+        Accept: accept,
+        Authorization: `Bearer ${cfg.token}`,
+        'X-GitHub-Api-Version': '2022-11-28',
+        ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      cache: 'no-store',
+    });
+  } catch (e) {
+    throw new Error(e?.name === 'AbortError' ? 'GitHub yanıt vermedi (zaman aşımı); sonra tekrar denenecek.' : 'İnternet yok; sonra tekrar denenecek.');
+  } finally {
+    clearTimeout(t);
+  }
 }
 
-function explain(status) {
+function explain(status, res) {
   if (status === 401) return 'Token geçersiz veya süresi dolmuş.';
-  if (status === 403) return 'Token bu depoya yazma iznine sahip değil (Contents: Read and write gerekli).';
+  if (status === 403 || status === 429) {
+    if (res?.headers?.get?.('x-ratelimit-remaining') === '0' || status === 429) return 'GitHub istek sınırı doldu; biraz sonra tekrar denenecek.';
+    return 'Token bu depoya yazma iznine sahip değil (Contents: Read and write gerekli).';
+  }
   if (status === 404) return 'Depo bulunamadı ya da token bu depoya erişemiyor.';
   return `GitHub hatası (${status}).`;
 }
@@ -69,52 +83,56 @@ function explain(status) {
 export async function testConnection(cfg) {
   try {
     const res = await gh(cfg, `/repos/${cfg.owner}/${cfg.repo}`);
-    if (!res.ok) return { ok: false, message: explain(res.status) };
+    if (!res.ok) return { ok: false, message: explain(res.status, res) };
     const info = await res.json();
     if (info.permissions && info.permissions.push === false) return { ok: false, message: explain(403) };
     return { ok: true, private: !!info.private, message: info.private ? 'Bağlantı tamam (özel depo).' : 'Bağlandı ama depo HERKESE AÇIK! Ayarlarından private yap.' };
-  } catch {
-    return { ok: false, message: 'İnternet bağlantısı yok veya GitHub\'a ulaşılamadı.' };
+  } catch (e) {
+    return { ok: false, message: e.message || 'İnternet bağlantısı yok veya GitHub\'a ulaşılamadı.' };
   }
 }
 
-async function getFile(cfg) {
-  const res = await gh(cfg, `/repos/${cfg.owner}/${cfg.repo}/contents/${cfg.path}`);
+const filePath = (cfg) => `/repos/${cfg.owner}/${cfg.repo}/contents/${cfg.path}`;
+
+/**
+ * Uzak dosyayı getirir: { text, sha } veya dosya yoksa null.
+ * sha, yazarken "bu sürümün üstüne yazıyorum" kontrolü için saklanır (çakışma koruması).
+ * 1 MB üstü dosyalarda içerik JSON'da gelmez; aynı uçtan ham içerik istenir (100 MB'a kadar).
+ */
+export async function pullFile(cfg) {
+  const res = await gh(cfg, filePath(cfg));
   if (res.status === 404) return null;
-  if (!res.ok) throw new Error(explain(res.status));
-  return res.json();
+  if (!res.ok) throw new Error(explain(res.status, res));
+  const file = await res.json();
+  if (file.content) return { text: fromBase64(file.content), sha: file.sha };
+  const raw = await gh(cfg, filePath(cfg), {}, 'application/vnd.github.raw+json');
+  if (!raw.ok) throw new Error(explain(raw.status, raw));
+  return { text: await raw.text(), sha: file.sha };
 }
 
-/** Verileri yükler (oluşturur veya günceller). Dönen: { ok, message } */
-export async function pushData(cfg, payload) {
-  const body = JSON.stringify(payload, null, 2);
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const existing = await getFile(cfg);
-      const res = await gh(cfg, `/repos/${cfg.owner}/${cfg.repo}/contents/${cfg.path}`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          message: `Antrenman verisi ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`,
-          content: toBase64(body),
-          ...(existing?.sha ? { sha: existing.sha } : {}),
-        }),
-      });
-      if (res.ok) return { ok: true, message: 'GitHub\'a kaydedildi.' };
-      if ((res.status === 409 || res.status === 422) && attempt === 0) continue; // sha çakışması: tekrar dene
-      return { ok: false, message: explain(res.status) };
-    } catch (e) {
-      return { ok: false, message: e.message?.startsWith('GitHub') || e.message?.startsWith('Token') || e.message?.startsWith('Depo') ? e.message : 'İnternet bağlantısı yok; sonra tekrar denenecek.' };
-    }
-  }
-  return { ok: false, message: 'Kaydedilemedi.' };
-}
-
-/** Uzak veriyi metin olarak getirir. Dosya yoksa null. */
+/** Geriye uyumluluk: yalnızca metin. */
 export async function pullText(cfg) {
-  const file = await getFile(cfg);
-  if (!file) return null;
-  if (file.content) return fromBase64(file.content);
-  // 1 MB üstü dosyalarda içerik gelmez: ham indir
-  const res = await fetch(file.download_url, { headers: { Authorization: `Bearer ${cfg.token}` }, cache: 'no-store' });
-  return res.text();
+  return (await pullFile(cfg))?.text ?? null;
+}
+
+/**
+ * Verileri yazar. sha: çekilen sürüm (null = dosya yok). Arada başka cihaz yazdıysa GitHub 409/422
+ * döner → { ok: false, conflict: true }; çağıran yeniden çekip birleştirmeli (körü körüne üstüne yazmaz).
+ */
+export async function pushData(cfg, payload, sha) {
+  try {
+    const res = await gh(cfg, filePath(cfg), {
+      method: 'PUT',
+      body: JSON.stringify({
+        message: `Antrenman verisi ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`,
+        content: toBase64(JSON.stringify(payload, null, 2)),
+        ...(sha ? { sha } : {}),
+      }),
+    });
+    if (res.ok) return { ok: true, message: 'GitHub\'a kaydedildi.' };
+    if (res.status === 409 || res.status === 422) return { ok: false, conflict: true, message: 'Başka cihaz aynı anda yazdı.' };
+    return { ok: false, message: explain(res.status, res) };
+  } catch (e) {
+    return { ok: false, message: e.message || 'İnternet yok; sonra tekrar denenecek.' };
+  }
 }

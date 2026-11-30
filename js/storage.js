@@ -43,23 +43,32 @@ export function migrate(data) {
     exState: data.exState || {},
     sessions: Array.isArray(data.sessions) ? data.sessions : [],
     bodyweight: Array.isArray(data.bodyweight) ? data.bodyweight : [],
+    tombstones: { sessions: { ...(data.tombstones?.sessions || {}) }, bodyweight: { ...(data.tombstones?.bodyweight || {}) } },
   };
 }
 
 const VAULT = 'powerbuilding-takip:vault';
 const SYNC_KEY = 'powerbuilding-takip:sync';
 
-// Şifre kilidi açıkken: anahtar yalnızca bellekte tutulur, veriler + GitHub ayarı şifreli tek kayıtta.
-let lock = null; // { key, salt, password, iter }
+// Şifre kilidi: anahtar ve şifre yalnızca bellekte (sekme kapanınca gider); veriler + GitHub ayarı
+// şifreli tek kayıtta. previous: bu oturumda değiştirilmiş eski şifreler (GitHub'daki eski
+// şifreli kopyayı açıp yeni şifreyle yeniden yazabilmek için; sayfa yenilenince unutulur).
+let lock = null; // { key, salt, password, iter, previous: [] }
 let extraProvider = () => ({});
 let writing = Promise.resolve();
+let onSaveError = (e) => console.error('Kayıt başarısız', e);
 
 /** Kasaya data dışında neyin konacağını (GitHub ayarı) app belirler. */
 export function setExtraProvider(fn) { extraProvider = fn; }
+/** Kayıt hatası (ör. depolama dolu) olunca çağrılır; app kullanıcıya gösterir. */
+export function setSaveErrorHandler(fn) { onSaveError = fn; }
+/** Sıradaki şifreli yazmaların bitmesini bekler (ör. kilitle/yenile öncesi). */
+export const flush = () => writing;
 
 export const hasVault = () => { try { return !!localStorage.getItem(VAULT); } catch { return false; } };
 export const isLocked = () => !!lock;
 export const lockInfo = () => lock;
+export const currentSalt = () => (lock ? b64(lock.salt) : null);
 
 /** Kasa yoksa düz veriyi döner; kasa varsa null (önce unlock gerekir). */
 export function load() {
@@ -77,9 +86,15 @@ export function load() {
 export async function unlock(password) {
   const env = JSON.parse(localStorage.getItem(VAULT));
   const salt = unb64(env.salt);
-  const key = await deriveKey(password, salt, env.iter);
+  const key = await deriveKey(password, salt, clampIter(env.iter));
   const obj = await decryptJSON(env, { key });
-  lock = { key, salt, password, iter: env.iter };
+  lock = { key, salt, password, iter: clampIter(env.iter), previous: [] };
+  // Kasa zayıf parametreyle yazılmışsa (ör. dışarıdan değiştirilmiş) güçlü parametreyle yeniden şifrele
+  if (lock.iter < ITERATIONS) {
+    const ns = randomSalt();
+    lock = { key: await deriveKey(password, ns, ITERATIONS), salt: ns, password, iter: ITERATIONS, previous: [] };
+    localStorage.setItem(VAULT, JSON.stringify(await encryptJSON(obj, lock.key, lock.salt, lock.iter)));
+  }
   return { data: migrate(obj.data), sync: obj.sync || null };
 }
 
@@ -91,22 +106,23 @@ export function save(data) {
       writing = writing.then(async () => {
         const env = await encryptJSON(payload, l.key, l.salt, l.iter);
         localStorage.setItem(VAULT, JSON.stringify(env));
-      }).catch((e) => console.error('Şifreli kayıt başarısız', e));
+      }).catch((e) => onSaveError(e));
       return true;
     }
     localStorage.setItem(KEY, JSON.stringify(data));
     return true;
   } catch (e) {
-    console.error('Veri kaydedilemedi', e);
+    onSaveError(e);
     return false;
   }
 }
 
 /** Şifre kilidini açar veya şifreyi değiştirir. Düz kayıtlar silinir. */
 export async function enableLock(password, data) {
+  const previous = lock ? [lock.password, ...(lock.previous || [])].filter((p, i, a) => p && p !== password && a.indexOf(p) === i) : [];
   const salt = randomSalt();
   const key = await deriveKey(password, salt, ITERATIONS);
-  lock = { key, salt, password, iter: ITERATIONS };
+  lock = { key, salt, password, iter: ITERATIONS, previous };
   save(data);
   await writing;
   try { localStorage.removeItem(KEY); localStorage.removeItem(SYNC_KEY); } catch { /* yoksay */ }
@@ -121,27 +137,33 @@ export async function disableLock(data, syncCfg) {
   localStorage.removeItem(VAULT);
 }
 
-/** Uzak (GitHub) veya dosya yedeği için: kilit açıksa şifreli zarf, değilse düz veri. */
+/** Uzak (GitHub) veya dosya yedeği için: kilit açıksa şifreli zarf, değilse düz veri. Cihaza özel alanlar çıkarılır. */
 export async function wrapForExport(data) {
-  if (!lock) return { app: 'powerbuilding-takip', exportedAt: new Date().toISOString(), ...data };
-  const { draft, ...rest } = data;
+  const { draft, lastUndo, ...rest } = data;
+  if (!lock) return { app: 'powerbuilding-takip', exportedAt: new Date().toISOString(), ...rest, draft: null };
   return encryptJSON({ data: { ...rest, draft: null } }, lock.key, lock.salt, lock.iter);
 }
 
-/** Şifreli zarfı çözer. Kilit açıksa bellekteki şifre denenir, olmazsa askPassword çağrılır. */
+/**
+ * Şifreli zarfı çözer. Sırayla: bellekteki anahtar (aynı tuz), mevcut şifre, bu oturumdaki eski
+ * şifreler; olmazsa askPassword. Dönen: { data, password } — password: açan şifre (düz veride null).
+ */
 export async function unwrap(obj, askPassword) {
-  if (!isEnvelope(obj)) return obj;
+  if (!isEnvelope(obj)) return { data: obj, password: null };
   if (lock) {
-    try {
-      const same = obj.salt === b64(lock.salt);
-      const inner = await decryptJSON(obj, same ? { key: lock.key } : { password: lock.password });
-      return inner.data;
-    } catch { /* farklı şifre olabilir: kullanıcıya sor */ }
+    if (obj.salt === b64(lock.salt)) {
+      try { return { data: (await decryptJSON(obj, { key: lock.key })).data, password: lock.password }; } catch { /* devam */ }
+    }
+    for (const pw of [lock.password, ...(lock.previous || [])]) {
+      try { return { data: (await decryptJSON(obj, { password: pw })).data, password: pw }; } catch { /* sonraki */ }
+    }
   }
   const pw = await askPassword();
   if (!pw) throw new Error('Şifre girilmedi.');
-  return (await decryptJSON(obj, { password: pw })).data;
+  return { data: (await decryptJSON(obj, { password: pw })).data, password: pw };
 }
+
+const clampIter = (n) => Math.min(5000000, Math.max(1000, Number(n) || ITERATIONS));
 
 export function clear() {
   lock = null;
@@ -164,7 +186,7 @@ export async function exportJson(data) {
 export async function parseBackup(text, askPassword = async () => null) {
   let obj;
   try { obj = JSON.parse(text); } catch { throw new Error('Dosya geçerli bir JSON değil.'); }
-  obj = await unwrap(obj, askPassword);
+  obj = (await unwrap(obj, askPassword)).data;
   if (!obj || typeof obj !== 'object' || !obj.settings || !Array.isArray(obj.sessions)) {
     throw new Error('Bu dosya bir Powerbuilding yedeği gibi görünmüyor.');
   }

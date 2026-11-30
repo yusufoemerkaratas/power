@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { deriveKey, encryptJSON, decryptJSON, isEnvelope, randomSalt } from '../js/crypto.js';
 
-const ITER = 1000; // testte hızlı olsun
+const ITER = 100000; // izin verilen en düşük değer
 
 test('Şifrele / çöz gidiş-dönüş (Türkçe dahil)', async () => {
   const salt = randomSalt();
@@ -29,4 +29,11 @@ test('Her şifrelemede farklı IV / şifreli metin', async () => {
   assert.notEqual(a.iv, b.iv);
   assert.notEqual(a.ct, b.ct);
   assert.equal(isEnvelope({ sessions: [] }), false);
+});
+
+test('Zarftaki tur sayısı sınırlı (zayıflatma / kilitleme saldırısı)', async () => {
+  const salt = randomSalt();
+  const env = await encryptJSON({ a: 1 }, await deriveKey('x', salt, ITER), salt, ITER);
+  await assert.rejects(decryptJSON({ ...env, iter: 1 }, { password: 'x' }), /geçersiz parametre/);
+  await assert.rejects(decryptJSON({ ...env, iter: 1e9 }, { password: 'x' }), /geçersiz parametre/);
 });
