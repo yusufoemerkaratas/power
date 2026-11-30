@@ -14,7 +14,7 @@ const LIFT_NAMES = { squat: 'Squat', bench: 'Bench press', deadlift: 'Deadlift' 
 
 let data = store.load();
 let defaultProgram = null;
-let view = data.draft ? 'workout' : 'home';
+let view = 'home';
 let lastSummary = null;
 let historyEx = 'squat';
 const app = document.getElementById('app');
@@ -143,16 +143,32 @@ function renderHome() {
     return `<li><span>${esc(ex.name)}</span><span class="num">${plan.sets.length > 1 && ex.type !== 'main' ? `${plan.sets.length} × ` : ''}${w}</span></li>`;
   }).join('');
 
+  const d = data.draft;
+  const dDone = d ? d.exercises.reduce((a, e) => a + e.sets.filter((x) => x.done).length, 0) : 0;
+  const dTotal = d ? d.exercises.reduce((a, e) => a + e.sets.length, 0) : 0;
+  const visible = day.exercises.filter((ex) => !isHidden(ex, pos)).length;
+  const syncOn = !!sync.loadSyncConfig();
   return `
-  ${data.draft ? `<section class="card accent"><h2>Devam eden antrenman</h2><p>${esc(data.draft.title)}</p>
-    <button class="btn primary big" data-action="resume">Devam et</button></section>` : ''}
-  <section class="card">
-    <p class="eyebrow">Döngü ${pos.cycle} · Hafta ${pos.week}/${CYCLE_WEEKS} · ${esc(block.label)}</p>
-    <h1>${esc(day.name)}</h1>
-    <ul class="plan">${rows}</ul>
-    ${data.draft ? '' : '<button class="btn primary big" data-action="start">Antrenmanı başlat</button>'}
-    <div class="row gap"><button class="btn ghost" data-action="skip-day">Bu günü atla</button><button class="btn ghost" data-action="go" data-view="program">Nasıl kullanılır?</button></div>
+  <header class="home-head">
+    <h1>Powerbuilding</h1>
+    <p class="muted">Döngü ${pos.cycle} · Hafta ${pos.week}/${CYCLE_WEEKS} · ${esc(block.label)}</p>
+  </header>
+
+  <section class="card today-card">
+    <p class="eyebrow">${d ? 'Devam eden antrenman' : 'Sıradaki antrenman'}</p>
+    <h2 class="today-title">${esc(d ? d.dayName : day.name)}</h2>
+    <p class="muted small">${d ? `${dDone}/${dTotal} set yapıldı` : `${visible} hareket`}</p>
+    ${d
+      ? '<button class="btn primary big" data-action="resume">Antrenmana devam et</button>'
+      : '<button class="btn primary big" data-action="start">Antrenmanı başlat</button>'}
+    ${d ? '' : `<details class="today-list"><summary>Bugünün listesi</summary><ul class="plan">${rows}</ul></details>`}
   </section>
+
+  <nav class="tiles" aria-label="Bölümler">
+    <button class="tile" data-action="go" data-view="program"><span class="tile-ico" aria-hidden="true">📋</span><b>Program</b><span class="muted small">Haftalık plan, nasıl kullanılır</span></button>
+    <button class="tile" data-action="go" data-view="history"><span class="tile-ico" aria-hidden="true">📈</span><b>Geçmiş</b><span class="muted small">Ağırlıklar ve grafik</span></button>
+    <button class="tile" data-action="go" data-view="settings"><span class="tile-ico" aria-hidden="true">⚙️</span><b>Ayarlar</b><span class="muted small">${syncOn ? 'Yedek: GitHub açık' : 'Yedekleme, başlangıç ağırlıkları'}</span></button>
+  </nav>
   ${stalls.map((e) => `
   <section class="card warn" role="status">
     <h2>⚠ ${esc(e.name)}: 2 haftadır ilerleme yok</h2>
@@ -163,22 +179,7 @@ function renderHome() {
       <button class="btn ghost" data-action="dismiss-stall" data-id="${e.id}">Devam et</button>
     </div>
   </section>`).join('')}
-  <details class="card info">
-    <summary>Dirsek (tenisçi dirseği) kuralları</summary>
-    <ul>
-      <li>RDL, row'lar ve deadlift geri setlerinde strap kullan.</li>
-      <li>Pulldown ve row'larda nötr tutuş; curl'lerde hammer.</li>
-      <li>İlk 4 hafta barfiks yerine pulldown; curl 5. haftadan sonra.</li>
-      <li>Antrenmanda 10 üzerinden 3'e kadar his kabul edilebilir. Ertesi sabah daha kötüyse o hareketin yükünü azalt.</li>
-      <li>Dirsek ağrısı 3'ün üzerinde girilirse o hareket için artış önerilmez.</li>
-    </ul>
-    <p class="muted small">Bu genel bir antrenman planıdır, tıbbi tavsiye değildir. Ağrı geri gelirse fizyoterapiste başvur.</p>
-  </details>
-  <details class="card info">
-    <summary>RPE nedir?</summary>
-    <table class="rpe"><tr><th>RPE</th><th>Kalan tekrar</th></tr>
-      <tr><td>10</td><td>0 (tükeniş)</td></tr><tr><td>9</td><td>1</td></tr><tr><td>8</td><td>2</td></tr><tr><td>7</td><td>3</td></tr><tr><td>6</td><td>4+</td></tr></table>
-  </details>`;
+  <p class="center"><button class="linkbtn inline" data-action="skip-day">Bu günü atla</button></p>`;
 }
 
 function startWorkout() {
@@ -430,6 +431,23 @@ function renderProgram() {
     </ol>
     <p class="muted small"><b>İpucu:</b> Dürüst cevap ver. "2 tekrar daha yapabilirdim" dersen ağırlık artar, "0" dersen sabit kalır veya düşer. Kalori açığında bazı haftalar artış olmaması normal.</p>
     <p class="muted small"><b>Yedek:</b> Veriler sadece bu telefonda. Ara sıra Ayarlar → JSON yedeği indir.</p>
+  </details>
+
+  <details class="card info">
+    <summary>Dirsek (tenisçi dirseği) kuralları</summary>
+    <ul>
+      <li>RDL, row'lar ve deadlift geri setlerinde strap kullan.</li>
+      <li>Pulldown ve row'larda nötr tutuş; curl'lerde hammer.</li>
+      <li>İlk 4 hafta barfiks yerine pulldown; curl 5. haftadan sonra.</li>
+      <li>Antrenmanda 10 üzerinden 3'e kadar his kabul edilebilir. Ertesi sabah daha kötüyse o hareketin yükünü azalt.</li>
+      <li>Dirsek ağrısı 3'ün üzerinde girilirse o hareket için artış önerilmez.</li>
+    </ul>
+    <p class="muted small">Bu genel bir antrenman planıdır, tıbbi tavsiye değildir. Ağrı geri gelirse fizyoterapiste başvur.</p>
+  </details>
+  <details class="card info">
+    <summary>RPE nedir?</summary>
+    <table class="rpe"><tr><th>RPE</th><th>Kalan tekrar</th></tr>
+      <tr><td>10</td><td>0 (tükeniş)</td></tr><tr><td>9</td><td>1</td></tr><tr><td>8</td><td>2</td></tr><tr><td>7</td><td>3</td></tr><tr><td>6</td><td>4+</td></tr></table>
   </details>
 
   <section class="card">
@@ -1007,7 +1025,7 @@ app.addEventListener('submit', (ev) => {
 document.querySelector('.tabbar').addEventListener('click', (ev) => {
   const b = ev.target.closest('button');
   if (!b) return;
-  view = b.dataset.view === 'home' && data.draft ? 'workout' : b.dataset.view;
+  view = b.dataset.view;
   render();
 });
 

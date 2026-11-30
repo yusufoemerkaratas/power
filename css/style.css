@@ -160,7 +160,7 @@ table.tbl td.num { text-align: right; }
   text-align: center; font: inherit; font-size: 1.15rem; font-weight: 600; font-variant-numeric: tabular-nums;
   display: flex; align-items: center; justify-content: center;
 }
-.stepper.reps input { width: 40px; }
+.stepper.reps input { width: 100%; }
 .stepper output.bad { color: var(--bad); }
 .rpe-row { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; margin-top: 10px; }
 @media (max-width: 379px) { .rpe-row { grid-template-columns: repeat(5, 1fr); } }
@@ -280,3 +280,17 @@ ul.plan li > span:last-child { text-align: right; flex: none; max-width: 50%; }
 .grid2 > *, .grid3 > *, .field { min-width: 0; }
 .field input, .field select { width: 100%; min-width: 0; }
 .card { overflow-wrap: anywhere; }
+
+/* Ana sayfa */
+.home-head { padding: 8px 0 12px; }
+.home-head h1 { font-size: 1.6rem; margin-bottom: 2px; }
+.today-card { border-color: var(--accent); }
+.today-title { font-size: 1.35rem; margin: 2px 0 2px; }
+.today-list { margin-top: 12px; }
+.today-list summary { color: var(--text-2); font-weight: 500; }
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 12px; }
+.tile { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; min-height: 120px; padding: 14px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
+.tile:active { transform: scale(.98); }
+.tile-ico { font-size: 1.5rem; }
+.tile b { font-size: 1rem; }
+@media (max-width: 380px) { .tiles { grid-template-columns: 1fr; } .tile { min-height: 0; flex-direction: row; align-items: center; flex-wrap: wrap; } }
