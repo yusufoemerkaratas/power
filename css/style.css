@@ -324,3 +324,7 @@ body.locked .tabbar { display: none; }
 .forecast tr.cur td { background: var(--accent-soft); }
 .forecast tr.deload td { color: var(--text-2); }
 .forecast small { color: var(--text-2); }
+
+.rir4 { grid-template-columns: repeat(4, 1fr); }
+label.chip { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 56px; cursor: pointer; }
+label.chip small { font-size: .7rem; opacity: .8; font-weight: 500; }

@@ -97,9 +97,24 @@ export function exerciseStep(ex, s, overrides = {}) {
 // ---------------------------------------------------------------------------
 
 /** 5RM'den başlangıç durumu: 5RM = 5 tekrar @ RPE 10 kabul edilir. */
-export function initMainState(fiveRm) {
-  const one = e1rm(fiveRm, 5, 10);
+/**
+ * Başlangıç durumu. fiveRm: 5 tekrar yapılabilen ağırlık; rir: o 5 tekrardan sonra
+ * kaç tekrar daha yapılabilirdi (0 = tükeniş, 2 = "rahat"). RPE = 10 − rir.
+ */
+export function initMainState(fiveRm, rir = 0) {
+  const r = Math.min(4, Math.max(0, Number(rir) || 0));
+  const one = e1rm(fiveRm, 5, 10 - r);
   return { lastE1rm: one ? round2(one) : null, forWeek: null, weight: null, stallCount: 0, backoffDrop: null, reason: null };
+}
+
+/**
+ * Başlangıç ağırlığı düzeltilince: e1RM yeni değere çekilir (yapılmış antrenmanlardan
+ * gelen daha yüksek e1RM varsa o korunur) ve bu haftanın ağırlığı e1RM'den yeniden hesaplanır.
+ */
+export function recalibrateMain(state, fiveRm, rir = 0) {
+  const fresh = initMainState(fiveRm, rir);
+  if (!state) return fresh;
+  return { ...state, lastE1rm: Math.max(state.lastE1rm || 0, fresh.lastE1rm || 0), forWeek: null, weight: null, stallCount: 0, reason: null };
 }
 
 /**

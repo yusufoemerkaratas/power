@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DEFAULT_SETTINGS as S, blockFor, initMainState, planMain, progressMain, classifyTopSet,
+  DEFAULT_SETTINGS as S, blockFor, initMainState, recalibrateMain, planMain, progressMain, classifyTopSet,
   progressDouble, planDouble, advancePosition, mainIncrements, exerciseStep, bestE1rm, backoffWeight,
 } from '../js/logic/progression.js';
 
@@ -249,4 +249,21 @@ test('H2 → H3 geçişinde kural tabanlı karar korunur (yuvarlama düşürmesi
   const plan = planMain('squat', r.state, 3, S);
   assert.equal(plan.topWeight, 77.5);
   assert.match(plan.reason, /korundu/);
+});
+
+test('"Rahat 5 tekrar" (2 tekrar daha yapabilirdi) başlangıcı', () => {
+  // 70 × 5 @ RPE 8 → e1RM 86,3 → 5 @ RPE 7 = %78,6 → 67,8 → 67,5
+  assert.equal(planMain('bench', initMainState(70, 2), 1, S).topWeight, 67.5);
+  assert.equal(planMain('bench', initMainState(70), 1, S).topWeight, 62.5); // eski varsayım (tükeniş)
+  assert.equal(planMain('squat', initMainState(100, 2), 1, S).topWeight, 95);
+});
+
+test('Yeniden kalibrasyon: e1RM yükselir, yapılmış ilerleme korunur', () => {
+  const st = { lastE1rm: 90, forWeek: 3, weight: 70, stallCount: 1, backoffDrop: 0.1 };
+  const r = recalibrateMain(st, 70, 2); // 86,3 < 90 → 90 korunur
+  assert.equal(r.lastE1rm, 90);
+  assert.equal(r.forWeek, null);
+  assert.equal(r.backoffDrop, 0.1);
+  assert.equal(recalibrateMain({ lastE1rm: 81 }, 70, 2).lastE1rm, 86.31);
+  assert.equal(planMain('bench', recalibrateMain({ lastE1rm: 81, forWeek: 1, weight: 62.5 }, 70, 2), 2, S).topWeight, 67.5);
 });

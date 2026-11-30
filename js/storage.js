@@ -11,6 +11,7 @@ export function defaultData() {
     settings: {
       ...DEFAULT_SETTINGS,
       fiveRm: { squat: null, bench: null, deadlift: null },
+      fiveRmRir: 2,          // 5RM'den sonra kaç tekrar daha yapılabilirdi (2 = rahat)
       increments: {},       // hareket bazlı adım (id → kg)
       restMain: 240,        // sn
       restAccessory: 105,   // sn

@@ -1,7 +1,7 @@
 // Arayüz katmanı. Hesaplamaların tamamı js/logic/ altındaki saf fonksiyonlarda.
 import {
   blockFor, planMain, progressMain, planDouble, progressDouble, initMainState, advancePosition,
-  nextWeek, nextBlockStart, exerciseStep, mainStep, backoffWeight, bestE1rm, CYCLE_WEEKS,
+  nextWeek, nextBlockStart, recalibrateMain, exerciseStep, mainStep, backoffWeight, bestE1rm, CYCLE_WEEKS,
 } from './logic/progression.js';
 import { rirLabel } from './logic/rpe.js';
 import { fmtKg, round2 } from './logic/rounding.js';
@@ -80,7 +80,7 @@ function mainStateFor(ex) {
   const st = data.exState[ex.id];
   if (st) return st;
   const five = S().fiveRm[ex.lift];
-  return five > 0 ? initMainState(five) : null;
+  return five > 0 ? initMainState(five, S().fiveRmRir ?? 2) : null;
 }
 
 function isHidden(ex, pos) {
@@ -164,19 +164,27 @@ function render() {
   window.scrollTo({ top: view === 'workout' ? window.scrollY : 0 });
 }
 
+
+const RIR_OPTS = [[0, '0', 'tükeniş'], [1, '1', ''], [2, '2', 'rahat'], [3, '3+', 'çok rahat']];
+const rirChips = (cur) => `<div class="rir-row rir4" role="radiogroup" aria-label="Kaç tekrar daha yapabilirdin">${RIR_OPTS.map(([v, t, sub]) => `
+  <label class="chip ${cur === v ? 'on' : ''}"><input type="radio" name="rir" value="${v}" ${cur === v ? 'checked' : ''} hidden><b>${t}</b><small>${sub || '&nbsp;'}</small></label>`).join('')}</div>`;
+
 function renderSetup() {
   const f = S().fiveRm;
   const q = { squat: 'Squat', bench: 'Bench press', deadlift: 'Deadlift' };
   return `
   <section class="card">
     <h1>Hoş geldin 👋</h1>
-    <p>Başlamak için tek bir şey lazım:</p>
-    <p class="big-q"><b>Bu hareketlerde 5 tekrar yapabildiğin ağırlık kaç kg?</b></p>
-    <p class="muted small">Barla birlikte toplam ağırlık. Emin değilsen biraz düşük yaz, uygulama zaten kendisi ayarlar.</p>
+    <p>Başlamak için iki soru:</p>
+    <p class="big-q"><b>1. Bu hareketlerde 5 tekrar yapabildiğin ağırlık kaç kg?</b></p>
+    <p class="muted small">Barla birlikte toplam ağırlık.</p>
     <form data-form="setup" class="stack">
       ${['squat', 'bench', 'deadlift'].map((l) => `
         <label class="field"><span>${q[l]}</span>
           <input name="${l}" inputmode="decimal" autocomplete="off" required value="${f[l] ?? ''}" placeholder="kg"></label>`).join('')}
+      <p class="big-q"><b>2. O 5 tekrardan sonra kaç tekrar daha yapabilirdin?</b></p>
+      ${rirChips(S().fiveRmRir ?? 2)}
+      <p class="muted small">Emin değilsen "2" bırak. 1. hafta bunun biraz altından (3 tekrar yedekte) başlar; kolay gelirse ağırlık hızla artar.</p>
       <button class="btn primary big" type="submit">Başla</button>
     </form>
     <p class="muted small center pad">Elinde bir yedek dosyası mı var? <button class="linkbtn inline" data-action="go" data-view="settings">Ayarlar'dan yükle</button></p>
@@ -861,7 +869,9 @@ function renderSettings() {
       <h2>Ana hareketler</h2>
       ${['squat', 'bench', 'deadlift'].map((l) => `
         <label class="field"><span>${LIFT_NAMES[l]} 5RM (kg)</span><input name="five_${l}" inputmode="decimal" value="${s.fiveRm[l] ?? ''}"></label>`).join('')}
-      <label class="check"><input type="checkbox" name="resetMain"> 5RM değişikliklerini uygula (o hareketin ilerlemesini 5RM'den yeniden başlatır)</label>
+      <p class="small"><b>O 5 tekrardan sonra kaç tekrar daha yapabilirdin?</b></p>
+      ${rirChips(s.fiveRmRir ?? 2)}
+      <p class="muted small">Bunları değiştirip kaydedersen ana hareketlerin ağırlıkları yeniden hesaplanır (yaptığın antrenmanlardaki ilerleme korunur).</p>
       <p class="muted small">Güncel e1RM: ${mains.map((m) => `${esc(m.name)} ${fmtKg(data.exState[m.id]?.lastE1rm ?? mainStateFor(m)?.lastE1rm)} kg`).join(' · ')}</p>
 
       <h2>Yuvarlama ve adımlar</h2>
@@ -953,12 +963,19 @@ function saveSettings(form) {
   for (const [k, v] of f.entries()) {
     if (k.startsWith('inc_') && num(v) > 0) s.increments[k.slice(4)] = num(v);
   }
-  const reset = !!f.get('resetMain');
-  for (const l of ['squat', 'bench', 'deadlift']) {
+  const newRir = f.get('rir') != null ? Number(f.get('rir')) : (s.fiveRmRir ?? 2);
+  const changed = ['squat', 'bench', 'deadlift'].filter((l) => {
     const v = num(f.get(`five_${l}`));
-    if (v > 0 && v !== s.fiveRm[l]) {
-      s.fiveRm[l] = v;
-      if (reset) for (const m of uniqueExercises(program()).filter((e) => e.type === 'main' && e.lift === l)) delete data.exState[m.id];
+    return (v > 0 && v !== s.fiveRm[l]) || newRir !== (s.fiveRmRir ?? 2);
+  });
+  if (changed.length && confirm('Başlangıç ağırlığı değişti. Ana hareketlerin ağırlıkları bununla yeniden hesaplansın mı?')) {
+    s.fiveRmRir = newRir;
+    for (const l of changed) {
+      const v = num(f.get(`five_${l}`));
+      if (v > 0) s.fiveRm[l] = v;
+      for (const m of uniqueExercises(program()).filter((e) => e.type === 'main' && e.lift === l)) {
+        data.exState[m.id] = recalibrateMain(data.exState[m.id], s.fiveRm[l], newRir);
+      }
     }
   }
   const c = num(f.get('cycle')), w = num(f.get('week')), d = num(f.get('day'));
@@ -1450,6 +1467,10 @@ app.addEventListener('click', (ev) => {
 
 app.addEventListener('change', (ev) => {
   const t = ev.target;
+  if (t.name === 'rir') {
+    t.closest('.rir-row').querySelectorAll('.chip').forEach((c) => c.classList.toggle('on', c.contains(t)));
+    return;
+  }
   if (t.matches('.set input')) {
     const { e, s, ei } = draftSet(t);
     if (!s) return;
@@ -1487,6 +1508,7 @@ app.addEventListener('submit', (ev) => {
       vals[l] = v;
     }
     S().fiveRm = vals;
+    S().fiveRmRir = Number(f.get('rir') ?? 2);
     persist(); render();
   } else if (form.dataset.form === 'create') {
     createPassword(form);

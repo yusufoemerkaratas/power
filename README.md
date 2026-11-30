@@ -34,7 +34,7 @@ tests/                    Birim testleri (node:test)
 ## Hesaplama kuralları (özet)
 **RPE tablosu:** RTS / Mike Tuchscherer tablosu, 1–12 tekrar × RPE 6–10. Tablo "1 tekrar = 1 RPE" yapısında olduğu için tek diziden türetilir (bkz. `js/logic/rpe.js`).
 
-**Başlangıç:** Girilen 5RM = 5 @ RPE 10 kabul edilir → e1RM. 1. hafta = 5 @ RPE 7 = e1RM × %78,6 ≈ 5RM'in %91'i (aşağı yuvarlanır).
+**Başlangıç:** 5 tekrar yapılabilen ağırlık + "kaç tekrar daha yapabilirdin" (RIR, varsayılan 2) sorulur → 5 @ RPE (10 − RIR) → e1RM. 1. hafta = 5 @ RPE 7. Örn. 70 × 5 rahat (RIR 2) → e1RM 86,3 → 1. hafta 67,5 kg. Ayarlar'dan değiştirilirse ana hareketler yeniden kalibre edilir (yapılmış antrenmanlardan gelen daha yüksek e1RM korunur).
 
 **Bloklar:** H1–2: 5 @ RPE 7 · H3–4: 5 @ RPE 8 · H5–8: top 3 @ RPE 8, geri 3 × 4 · H9: hafif hafta (2 × 4 @ RPE 6, e1RM'den).
 Blok değiştiğinde (H3, H5, yeni döngü, elle hafta atlama) ağırlık son top set'in e1RM'inden hesaplanır.
