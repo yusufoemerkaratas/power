@@ -13,6 +13,7 @@ import * as bw from './logic/bodyweight.js';
 import { mergeData, sameContent, stamp } from './logic/merge.js';
 import { daysBetween, gapAdjust, upcomingWeeks, projectMain, isNewRecord } from './logic/schedule.js';
 
+export const APP_VERSION = '2026.11.30-6';
 const RPES = [6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10];
 const LIFT_NAMES = { squat: 'Squat', bench: 'Bench press', deadlift: 'Deadlift' };
 
@@ -996,7 +997,7 @@ function renderSettings() {
     <h2>Sıfırlama</h2>
     <button class="btn danger" data-action="reset-all">Tüm verileri sil</button>
   </section>
-  <p class="muted small center pad">Powerbuilding Takip · veriler cihazında</p>`;
+  <p class="muted small center pad">Powerbuilding Takip · sürüm ${APP_VERSION}</p>`;
 }
 
 function saveSettings(form) {
@@ -1839,7 +1840,17 @@ async function init() {
   else afterReady();
   try { navigator.storage?.persist?.(); } catch { /* yoksay */ }
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW kaydedilemedi', e));
+    // updateViaCache: 'none' → tarayıcının HTTP önbelleği yüzünden eski sw.js takılı kalmasın
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+      .then((reg) => reg.update().catch(() => {}))
+      .catch((e) => console.warn('SW kaydedilemedi', e));
+    // Yeni sürüm devreye girince bir kez yenile (antrenman ortasında değilse)
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (reloaded || data?.draft || view === 'workout') return;
+      reloaded = true;
+      location.reload();
+    });
   }
 }
 init();
