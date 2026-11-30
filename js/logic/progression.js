@@ -116,25 +116,44 @@ export function initMainState(fiveRm, rir = 0) {
 export function recalibrateMain(state, fiveRm, rir = 0) {
   const fresh = initMainState(fiveRm, rir);
   if (!state) return fresh;
-  return { ...state, lastE1rm: Math.max(state.lastE1rm || 0, fresh.lastE1rm || 0), forWeek: null, weight: null, stallCount: 0, reason: null };
+  const e = Math.max(state.lastE1rm || 0, fresh.lastE1rm || 0);
+  return { ...state, lastE1rm: e, e1Recent: [e], forWeek: null, weight: null, stallCount: 0, reason: null };
 }
 
 /**
- * Yarım RPE kuralı (belgelenmiş): fark = gerçek RPE − hedef RPE.
- *   fark ≤ −1       → büyük artış
- *   −0,5 ≤ fark ≤ 0 → normal artış (yarım puan düşük = hedefte sayılır)
- *   fark ≥ +0,5     → aynı ağırlık (yarım puan yüksek = 1 yüksek sayılır)
+ * Top set sınıflandırması. fark = gerçek RPE − hedef RPE.
+ *   fark ≤ −1            → büyük artış
+ *   −0,5 ≤ fark ≤ 0      → normal artış (yarım puan düşük = hedefte sayılır)
+ *   +0,5 ≤ fark ≤ +1     → aynı ağırlık
+ *   fark ≥ +1,5          → hafif azalt (−%2,5, en az bir adım): hedefin çok üstünde "zorlanma"
  *   RPE 10 / form bozuldu → %5 düşür
- * Yani yarım puanlar her zaman daha az artış yönüne yuvarlanır (kalori açığında güvenli taraf).
+ *   Tekrar: hedefin 1 altı → aynı; 2+ altı → hafif azalt; 2+ fazlası (RPE ≤ hedef+0,5) → büyük artış
+ * Yarım puanlar her zaman daha az artış yönüne yuvarlanır (kalori açığında güvenli taraf).
  */
 export function classifyTopSet({ reps, rpe, formBreak }, block) {
   if (formBreak) return 'drop';
   if (rpe >= 10) return 'drop';
-  if (reps < block.topReps) return 'missed';
   const diff = rpe - block.topRpe;
+  if (reps <= block.topReps - 2) return 'grind';
+  if (reps < block.topReps) return 'missed';
+  // Hedeften çok fazla tekrar: kapasite (tekrar + kalan) hedef kapasitesini 2+ aşıyorsa ağırlık hafif
+  if (reps >= block.topReps + 2 && reps + (10 - rpe) >= block.topReps + (10 - block.topRpe) + 2) return 'big';
   if (diff <= -1) return 'big';
   if (diff <= 0) return 'normal';
-  return 'hold';
+  if (diff <= 1) return 'hold';
+  return 'grind';
+}
+
+/**
+ * e1RM yumuşatma: son değer bir öncekinden %4'ten az farklıysa (normal ilerleme) son değer;
+ * daha fazla sapıyorsa (çok iyi/kötü tek bir gün) ikisinin ortalaması.
+ */
+export function smoothE1rm(list) {
+  const xs = (list || []).filter((x) => x > 0).slice(-2);
+  if (!xs.length) return null;
+  if (xs.length === 1) return round2(xs[0]);
+  const [a, b] = xs;
+  return round2(Math.abs(b - a) / a <= 0.04 ? b : (a + b) / 2);
 }
 
 /**
@@ -164,7 +183,7 @@ export function planMain(lift, state, week, s) {
   let reason;
   const sameBlock = state?.forWeek != null && blockFor(state.forWeek).key === block.key && state.weight > 0;
   if (sameBlock) {
-    top = state.weight;
+    top = roundDown(state.weight, step); // adım ayarı değiştiyse plaka ızgarasına oturt
     reason = state.reason;
   } else if (one) {
     const pct = percentOf1RM(block.topReps, block.topRpe);
@@ -174,8 +193,10 @@ export function planMain(lift, state, week, s) {
     // Tekrar sayısı aynı kalıp sadece hedef RPE yükseliyorsa (H2 → H3), önceki haftanın
     // kural tabanlı kararının altına düşme (aşağı yuvarlama bunu yapabiliyor).
     const prevBlock = state?.forWeek != null ? blockFor(state.forWeek) : null;
-    if (prevBlock && !prevBlock.deload && prevBlock.topReps === block.topReps && block.topRpe >= prevBlock.topRpe && state.weight > top) {
-      top = state.weight;
+    // Yalnızca geçen haftanın kararı ARTIŞ ise (zorlanılan bir ağırlığı korumaz)
+    const lastIncrease = state.lastTop > 0 && state.weight > state.lastTop;
+    if (prevBlock && !prevBlock.deload && prevBlock.topReps === block.topReps && block.topRpe >= prevBlock.topRpe && lastIncrease && state.weight > top) {
+      top = roundDown(state.weight, step);
       reason = `${state.reason} Hedef RPE ${prevBlock.topRpe} → ${block.topRpe} yükseldi; e1RM hesabı daha düşük çıktığı için bu ağırlık korundu.`;
     }
   } else {
@@ -240,36 +261,54 @@ export function progressMain(lift, state, week, perf, s) {
   const step = mainStep(lift, s);
   const w = top.weight;
   const cls = classifyTopSet(top, block);
+  const up = (amount) => roundDown(w + Math.max(amount, step), step); // her zaman plaka ızgarasında
+  const down = (pct) => Math.min(roundDown(w * (1 - pct), step), Math.max(0, roundDown(w - step, step)));
   let next;
   let why;
   const rpeTxt = `Top set ${top.reps} tekrar @ RPE ${fmtKg(top.rpe)}`;
   switch (cls) {
     case 'drop':
-      next = roundDown(w * 0.95, step);
-      why = top.formBreak ? 'Form bozuldu işaretlendi' : `${rpeTxt} (tükeniş)`;
-      why += ` → %5 düşüş`;
+      next = down(0.05);
+      why = `${top.formBreak ? 'Form bozuldu işaretlendi' : `${rpeTxt} (tükeniş)`} → %5 düşüş`;
+      break;
+    case 'grind':
+      next = down(0.025);
+      why = top.reps < block.topReps
+        ? `Hedef ${block.topReps} tekrar, ${top.reps} yapıldı → hafif azalt`
+        : `${rpeTxt}, hedef ${block.topRpe} → çok zorlandın, hafif azalt`;
       break;
     case 'missed':
       next = w;
-      why = `Hedef ${block.topReps} tekrar, ${top.reps} yapıldı → hedefin üstü sayıldı, aynı ağırlık`;
+      why = `Hedef ${block.topReps} tekrar, ${top.reps} yapıldı → aynı ağırlık`;
       break;
     case 'big':
-      next = w + inc.big;
-      why = `${rpeTxt}, hedef ${block.topRpe} → büyük artış`;
+      next = up(inc.big);
+      why = top.reps >= block.topReps + 2
+        ? `${rpeTxt}: hedeften ${top.reps - block.topReps} tekrar fazla → büyük artış`
+        : `${rpeTxt}, hedef ${block.topRpe} → büyük artış`;
       break;
     case 'normal':
-      next = w + inc.normal;
+      next = up(inc.normal);
       why = `${rpeTxt}, hedef ${block.topRpe} → normal artış`;
       break;
     default:
       next = w;
-      why = `${rpeTxt}, hedef ${block.topRpe} → hedefin üstü, aynı ağırlık`;
+      why = `${rpeTxt}, hedef ${block.topRpe} → hedefin biraz üstü, aynı ağırlık`;
   }
 
+  // Dirsek: eşiğin üstünde artış yok; 6+ ise yük de azalır. Bu "durma" sayılmaz.
   const limit = s.elbowLimit ?? 3;
-  if (perf.elbowPain > limit && next > w) {
+  const pain = Number(perf.elbowPain) || 0;
+  let elbowHold = false;
+  if (pain > limit && next > w) {
     next = w;
-    why += `; dirsek ağrısı ${perf.elbowPain}/10 > ${limit} → artış iptal`;
+    elbowHold = true;
+    why += `; dirsek ağrısı ${pain}/10 > ${limit} → artış iptal`;
+  }
+  if (pain >= 6 && next >= w) {
+    next = down(0.05);
+    elbowHold = true;
+    why += `; dirsek ağrısı yüksek (${pain}/10) → yük %5 azaltıldı`;
   }
   next = round2(next);
 
@@ -279,19 +318,23 @@ export function progressMain(lift, state, week, perf, s) {
   const backoffHard = !!(lastBack && lastBack.rpe >= 9);
   const backNote = backoffHard ? ` Son geri set RPE ${fmtKg(lastBack.rpe)} → gelecek hafta geri setler %5 daha hafif.` : '';
 
-  // e1RM: form bozulduysa RPE 10 kabul edilir.
+  // e1RM: form bozulduysa RPE 10 kabul edilir; son 2 top set'in ortalaması kullanılır.
   const one = e1rm(w, top.reps, top.formBreak ? 10 : top.rpe);
+  const e1Recent = one ? [...(prev.e1Recent || (prev.lastE1rm ? [prev.lastE1rm] : [])), round2(one)].slice(-3) : prev.e1Recent;
 
-  // Durma sinyali: aynı blok içinde art arda ilerlemeyen hafta sayısı.
+  // Durma sinyali: aynı blok içinde art arda ilerlemeyen hafta sayısı (dirsek kaynaklı tutma hariç).
   const sameBlockAsPrev = prev.forWeek != null && blockFor(prev.forWeek).key === block.key;
-  const stallCount = next <= w ? (sameBlockAsPrev ? (prev.stallCount || 0) : 0) + 1 : 0;
+  const base = sameBlockAsPrev ? (prev.stallCount || 0) : 0;
+  const stallCount = elbowHold ? base : next <= w ? base + 1 : 0;
 
   const summary = `${why} (${fmtDelta(next - w)} kg → ${fmtKg(next)} kg).${backNote}`;
   return {
     state: {
-      lastE1rm: one ? round2(one) : prev.lastE1rm ?? null,
+      lastE1rm: one ? smoothE1rm(e1Recent) : prev.lastE1rm ?? null,
+      e1Recent,
       forWeek: week,
       weight: next,
+      lastTop: w,
       backoffHard,
       stallCount,
       reason: summary,
@@ -319,36 +362,43 @@ export function planDouble(ex, state, week) {
   // Aralıklı hareketlerde sonraki setler yorgunlukla ~1 tekrar az (alt sınırın altına inmez);
   // karar ilk sete göre verildiği için bu son setleri tükenişe zorlamaz.
   const fixed = ex.repMin === ex.repMax || ex.type === 'light';
-  const sets = Array.from({ length: n }, (_, k) => ({ kind: 'work', weight, reps: fixed ? reps : Math.max(ex.repMin, reps - k), rpe }));
+  const floor = Math.max(1, ex.repMin - 4); // 4 setli harekette son setler yorgunlukla tükenişe itilmesin
+  const sets = Array.from({ length: n }, (_, k) => ({ kind: 'work', weight, reps: fixed ? reps : Math.max(floor, reps - k), rpe }));
   let reason = state?.reason || (weight == null ? 'İlk kez: ağırlığı sen gir, sonraki hafta hesaplanır.' : '');
   if (blockFor(week).deload) reason = `Hafif hafta: set sayısı yarıya (${n}), ağırlık aynı.`;
   return { sets, reason };
 }
 
+/** Epley ile: w × kapasite (tükenişe kadar tekrar) → yeni ağırlıkta tahmini kapasite. */
+function capacityAt(w, capacity, newW) {
+  if (!(w > 0) || !(newW > 0)) return capacity;
+  const one = w * (1 + capacity / 30);
+  return 30 * (one / newW - 1);
+}
+
 /**
- * Çift ilerleme. Karar İLK sete göre verilir (dinç set = gerçek güç göstergesi).
+ * Çift ilerleme. Karar İLK (dinç) sete göre; sonraki setlerde yorgunlukla ~1 tekrar kaybı normaldir.
  *
- * Neden son set değil: aynı ağırlıkla art arda setlerde yorgunluk birikir (set başına ~1 tekrar
- * kayıp tipiktir), son set hep en zorudur. "Son set de üst sınırda ve RPE ≤ 8" koşulu pratikte
- * hiç sağlanmıyor ve hareket aylarca aynı ağırlıkta kilitleniyordu (simülasyonla ölçüldü).
- *
- * - Aralıklı (örn. 8–12 @ RPE 8):
- *   · İlk set üst sınıra ulaştı ve en az 1 tekrar yedekte kaldı (RPE ≤ 9; "8–9" hedeflerde ≤ 9,5)
- *     VE hiçbir set alt sınırın altına düşmedi → ağırlığı artır, hedef alt sınır.
- *     (Üst sınırda RPE ≤ 8 şartı, kalori açığında ~%10 güç kazancı gerektirip hareketi aylarca
- *     kilitliyordu. Üst sınırda RPE 9 iken bir adım artış, yeni ağırlıkta aralığın içine düşer.)
- *   · İlk set alt sınırın altında kaldı → bir adım azalt.
- *   · Aksi halde aynı ağırlık; tekrar hedefi ilk setin KAPASİTESİNDEN:
- *       kapasite = tekrar + kalan tekrar (10 − RPE);  hedef = kapasite − (10 − hedef RPE) + 1
- *     (en fazla +2, aralık içinde). Zor geldiyse hedef düşer, kolaysa artar; tükenişe zorlamaz.
- * - Sabit tekrarlı (örn. 3 × 5): tüm setlerde hedef tekrar yapıldı VE ilk set RPE ≤ hedef → artır;
- *   ilk set hedefin üstü → aynı; tükeniş → bir adım azalt (ana hareketlerle tutarlı).
- * - RPE girilmediyse artış yok (güvenli taraf). Dirsek ağrısı eşiğin üstündeyse artış yok.
- * sets: tamamlanan setler [{weight, reps, rpe}]
+ * Aralıklı (örn. 8–12 @ RPE 8):
+ *   kapasite K = ilk set tekrar + kalan tekrar (10 − RPE);  hedefte yapılabilecek D = K − (10 − hedef RPE)
+ *   · ARTIŞ: ilk set üst sınıra ulaştı, RPE ≤ eşik (tek RPE hedefinde +1, aralıklı hedefte +0,5; en fazla 9,5),
+ *     hiçbir set alt sınırın 2 altına düşmedi VE yeni ağırlıkta tahmini D ≥ alt sınır − 1 (Epley).
+ *     Adım ağırlığa göre büyükse (> %8) önce üst sınırın 3 tekrar üstüne kadar tekrar artırılır.
+ *   · AZALT: D < alt sınır − 2 (ağırlık bu aralık için fazla ağır).
+ *   · Aksi halde aynı ağırlık; hedef = D (+1 ilerleme, ilk set RPE ≤ 8 ise), en fazla ilk set + 2.
+ *   · Artıştan sonraki hedef tekrar, yeni ağırlıkta tahmini kapasiteden (alt sınıra sıfırlanmaz).
+ *     Bu, kullanıcıyı tükenişe kilitlemez: zor geldiyse hedef tekrar düşer.
+ * Sabit tekrarlı (örn. 3 × 5 @ 7):
+ *   · AZALT: ilk set RPE 10 veya bir set tekrarı tutmadı ve tükenişe yakındı (RPE ≥ 9,5).
+ *   · ARTIŞ: tüm setler tamam, ilk set RPE ≤ hedef, son set RPE ≤ hedef + 2.
+ *   · Aksi halde aynı.
+ * Vücut ağırlığı (adım 0): ağırlık değişmez, tekrar hedefi aralığın 5 üstüne kadar artabilir.
+ * Dirsek: eşiğin üstünde ne ağırlık ne tekrar artar; 6+ ise bir adım azalır.
+ * RPE girilmediyse artış yok.
  */
 export function progressDouble(ex, state, week, sets, step, s, elbowPain = 0) {
   const prev = state || {};
-  const done = (sets || []).filter((x) => x && x.weight >= 0 && x.reps > 0 && x.weight != null);
+  const done = (sets || []).filter((x) => x && x.weight != null && x.weight >= 0 && x.reps > 0);
   if (!done.length) return { state: { ...prev }, summary: 'Set girilmedi: plan değişmedi.' };
   if (blockFor(week).deload) return { state: { ...prev }, summary: 'Hafif hafta: ilerleme hesaplanmadı.' };
   if (ex.type === 'light') {
@@ -357,54 +407,74 @@ export function progressDouble(ex, state, week, sets, step, s, elbowPain = 0) {
   }
 
   const first = done[0];
+  const last = done[done.length - 1];
   const w = first.weight;
   const fixed = ex.repMin === ex.repMax;
   const rpeLow = ex.rpe ? ex.rpe[0] : 8;
   const rpeHigh = ex.rpe ? ex.rpe[1] : 8;
+  const lo = Math.max(1, ex.repMin - 2);
+  const bodyweight = !(step > 0);
+  const coarse = !bodyweight && w > 0 && step / w > 0.08;
+  const maxTarget = ex.repMax + (bodyweight ? 5 : coarse ? 3 : 0);
   const firstTxt = `ilk set ${first.reps} tekrar${first.rpe != null ? ` @ RPE ${fmtKg(first.rpe)}` : ''}`;
-  const noCollapse = done.every((x) => x.reps >= ex.repMin);
   let next = w;
   let targetReps;
   let why;
 
   if (fixed) {
     targetReps = ex.repMin;
-    if (!noCollapse) why = `Hedef ${ex.repMin} tekrar tüm setlerde tutmadı → aynı ağırlık`;
-    else if (first.rpe == null) why = 'RPE girilmedi → aynı ağırlık';
-    else if (first.rpe >= 10) { next = Math.max(0, w - step); why = `${cap(firstTxt)} (tükeniş) → bir adım azalt`; }
-    else if (first.rpe <= rpeLow) { next = w + step; why = `${cap(firstTxt)}, hedef RPE ${rpeLow} → artış`; }
-    else why = `${cap(firstTxt)}, hedef RPE ${rpeLow} üstünde → aynı ağırlık`;
+    const allHit = done.every((x) => x.reps >= ex.repMin);
+    const failedSet = done.some((x) => x.reps < ex.repMin && (x.rpe ?? 10) >= 9.5);
+    if (first.rpe == null) why = 'RPE girilmedi → aynı ağırlık';
+    else if (first.rpe >= 10 || failedSet) {
+      next = Math.max(0, w - step);
+      why = first.rpe >= 10 ? `${cap(firstTxt)} (tükeniş) → bir adım azalt` : `Bir set ${ex.repMin} tekrarı tutmadı (tükeniş) → bir adım azalt`;
+    } else if (allHit && first.rpe <= rpeLow && (last.rpe ?? first.rpe) <= rpeLow + 2) {
+      next = w + step;
+      why = `${cap(firstTxt)}, hedef RPE ${rpeLow}; son set de kontrollü → artış`;
+    } else if (!allHit) why = `Hedef ${ex.repMin} tekrar tüm setlerde tutmadı → aynı ağırlık`;
+    else why = `${cap(firstTxt)}${(last.rpe ?? 0) > rpeLow + 2 ? `, son set RPE ${fmtKg(last.rpe)}` : ''} → aynı ağırlık`;
   } else if (first.rpe == null) {
-    targetReps = Math.min(ex.repMax, Math.max(ex.repMin, first.reps));
+    targetReps = Math.min(maxTarget, Math.max(lo, first.reps));
     why = 'RPE girilmedi → aynı ağırlık';
-  } else if (first.reps >= ex.repMax && first.rpe <= Math.min(9.5, rpeHigh + 1) && noCollapse) {
-    next = w + step;
-    targetReps = ex.repMin;
-    why = `${cap(firstTxt)} (üst sınır) → artış, hedef ${ex.repMin} tekrar`;
-  } else if (first.reps >= ex.repMax) {
-    targetReps = noCollapse ? Math.max(ex.repMin, ex.repMax - 1) : ex.repMax;
-    why = noCollapse
-      ? `${cap(firstTxt)}: üst sınır ama tükenişe yakın → aynı ağırlık, hedef ${targetReps} tekrar`
-      : `${cap(firstTxt)} ama sonraki setler ${ex.repMin} tekrarın altına düştü → aynı ağırlık`;
-  } else if (first.reps < ex.repMin && step > 0) {
-    next = Math.max(0, w - step);
-    targetReps = ex.repMin;
-    why = `${cap(firstTxt)}, aralığın (${ex.repMin}–${ex.repMax}) altında → bir adım azalt`;
   } else {
     const capacity = first.reps + (10 - first.rpe);
-    // Hedefte veya altındaysa +1 ilerleme; zaten hedefin üstündeyse ilerleme ekleme
-    const ideal = Math.min(first.reps + 2, capacity - (10 - rpeHigh) + (first.rpe <= rpeHigh ? 1 : 0));
-    targetReps = Math.min(ex.repMax, Math.max(ex.repMin, Math.round(ideal)));
-    const d = targetReps - first.reps;
-    why = `${cap(firstTxt)} → aynı ağırlık, hedef ${targetReps} tekrar${d >= 2 ? ' (kolay geldi)' : d < 0 ? ' (zor geldi)' : ''}`;
+    const D = capacity - (10 - rpeHigh);
+    const thr = Math.min(9.5, rpeLow < rpeHigh ? rpeHigh + 0.5 : rpeHigh + 1);
+    const noCollapse = done.every((x) => x.reps >= lo);
+    const newD = capacityAt(w, capacity, w + step) - (10 - rpeHigh);
+    const fitsNext = w === 0 || newD >= ex.repMin - 1;
+    if (!bodyweight && first.reps >= ex.repMax && first.rpe <= thr && noCollapse && fitsNext) {
+      next = w + step;
+      // Yeni ağırlıkta tahmini kapasiteden hedef (iri adımda ilk hafta tükenişe gitmesin)
+      targetReps = w === 0 ? ex.repMin : Math.max(lo, Math.min(ex.repMax, Math.floor(newD)));
+      why = `${cap(firstTxt)} (üst sınır) → artış, hedef ${targetReps} tekrar`;
+    } else if (!bodyweight && D < ex.repMin - 2) {
+      next = Math.max(0, w - step);
+      targetReps = ex.repMin;
+      why = `${cap(firstTxt)}: bu ağırlık ${ex.repMin}–${ex.repMax} aralığı için fazla ağır → bir adım azalt`;
+    } else {
+      // +1 ilerleme yalnızca ilk set RPE ≤ 8 ise (hedef "8–9" olanlarda tükenişe itmesin)
+      const ideal = Math.min(first.reps + 2, D + (first.rpe <= Math.min(rpeHigh, 8) ? 1 : 0));
+      targetReps = Math.min(maxTarget, Math.max(lo, Math.round(ideal)));
+      const d = targetReps - first.reps;
+      why = `${cap(firstTxt)} → aynı ağırlık, hedef ${targetReps} tekrar${d >= 2 ? ' (kolay geldi)' : d < 0 ? ' (zor geldi)' : ''}`;
+      if (bodyweight && targetReps > ex.repMax) why += '. Üst sınırı geçtin: istersen ek ağırlık ekle (Ayarlar → hareket adımı)';
+      else if (!bodyweight && first.reps >= ex.repMax && !fitsNext) why += `. Ağırlık adımı (${fmtKg(step)} kg) bu ağırlığa göre büyük; önce tekrarı artır`;
+    }
   }
 
+  // Dirsek ağrısı: toplam yük artmasın; 6+ ise bir adım azalt.
   const limit = s.elbowLimit ?? 3;
-  // Dirsek ağrısı: ne ağırlık ne tekrar artar (toplam yük artmasın)
-  if (elbowPain > limit && (next > w || (!fixed && targetReps > first.reps))) {
+  const pain = Number(elbowPain) || 0;
+  if (pain > limit && (next > w || (!fixed && targetReps > first.reps))) {
     next = Math.min(next, w);
-    if (!fixed) targetReps = Math.max(ex.repMin, Math.min(first.reps, ex.repMax));
-    why += `; dirsek ağrısı ${elbowPain}/10 > ${limit} → artış iptal`;
+    if (!fixed) targetReps = Math.max(lo, Math.min(first.reps, maxTarget));
+    why += `; dirsek ağrısı ${pain}/10 > ${limit} → artış iptal`;
+  }
+  if (pain >= 6 && next >= w && !bodyweight) {
+    next = Math.max(0, w - step);
+    why += `; dirsek ağrısı yüksek (${pain}/10) → bir adım azaltıldı`;
   }
   next = round2(next);
   const summary = `${why} (${fmtDelta(next - w)} kg → ${fmtKg(next)} kg).`;
@@ -412,7 +482,7 @@ export function progressDouble(ex, state, week, sets, step, s, elbowPain = 0) {
 }
 
 function cap(t) {
-  return t.charAt(0).toUpperCase() + t.slice(1);
+  return t.charAt(0).toLocaleUpperCase('tr') + t.slice(1);
 }
 
 // ---------------------------------------------------------------------------

@@ -64,10 +64,13 @@ test('Top set sınıflandırması ve yarım RPE kuralı', () => {
   assert.equal(classifyTopSet({ reps: 5, rpe: 8 }, b), 'normal');
   assert.equal(classifyTopSet({ reps: 5, rpe: 8.5 }, b), 'hold');
   assert.equal(classifyTopSet({ reps: 5, rpe: 9 }, b), 'hold');
-  assert.equal(classifyTopSet({ reps: 5, rpe: 9.5 }, b), 'hold');
+  assert.equal(classifyTopSet({ reps: 5, rpe: 9.5 }, b), 'grind'); // hedefin 1,5 üstü → hafif azalt
   assert.equal(classifyTopSet({ reps: 5, rpe: 10 }, b), 'drop');
   assert.equal(classifyTopSet({ reps: 5, rpe: 7, formBreak: true }, b), 'drop');
-  assert.equal(classifyTopSet({ reps: 3, rpe: 8 }, b), 'missed');
+  assert.equal(classifyTopSet({ reps: 4, rpe: 8 }, b), 'missed');
+  assert.equal(classifyTopSet({ reps: 3, rpe: 8 }, b), 'grind'); // 2 tekrar eksik → hafif azalt
+  assert.equal(classifyTopSet({ reps: 7, rpe: 8 }, b), 'big');   // 2+ fazla tekrar
+  assert.equal(classifyTopSet({ reps: 13, rpe: 8 }, blockFor(1)), 'big');
 });
 
 const run = (lift, week, top, settings = S, extra = {}) =>
@@ -78,7 +81,9 @@ test('Ana hareket artışları: squat/deadlift', () => {
   assert.equal(run('squat', 3, { weight: 100, reps: 5, rpe: 8 }).state.weight, 102.5);
   assert.equal(run('deadlift', 3, { weight: 140, reps: 5, rpe: 9 }).state.weight, 140);
   assert.equal(run('deadlift', 3, { weight: 140, reps: 5, rpe: 10 }).state.weight, 132.5); // 133 → 132,5
-  assert.equal(run('squat', 3, { weight: 100, reps: 3, rpe: 9 }).state.weight, 100);
+  assert.equal(run('squat', 3, { weight: 100, reps: 4, rpe: 9 }).state.weight, 100);   // 1 eksik → aynı
+  assert.equal(run('squat', 3, { weight: 100, reps: 3, rpe: 9 }).state.weight, 97.5);  // 2 eksik → −%2,5
+  assert.equal(run('squat', 3, { weight: 100, reps: 5, rpe: 9.5 }).state.weight, 97.5); // hedef 8, 9,5 → azalt
 });
 
 test('Ana hareket artışları: bench (küçük plakalı / plakasız)', () => {
@@ -120,7 +125,7 @@ test('Aynı blokta sonraki hafta kayıtlı ağırlığı kullanır', () => {
 });
 
 test('Blok geçişi (4→5): e1RM üzerinden 3 @ RPE 8', () => {
-  const r = progressMain('squat', { forWeek: 4, weight: 120, lastE1rm: 140, stallCount: 0 }, 4,
+  const r = progressMain('squat', { forWeek: 4, weight: 120, lastE1rm: 140, e1Recent: [], stallCount: 0 }, 4,
     { top: { weight: 120, reps: 5, rpe: 8 }, backoffs: [] }, S);
   // e1RM = 120 / 0.811 = 147.96 ; 3 @ 8 = %86,3 → 127.69 → 127,5
   assert.equal(Math.round(r.state.lastE1rm), 148);
@@ -132,7 +137,7 @@ test('Blok geçişi (4→5): e1RM üzerinden 3 @ RPE 8', () => {
 });
 
 test('Blok geçişi (2→3): hedef RPE 7→8, e1RM üzerinden', () => {
-  const r = progressMain('bench', { forWeek: 2, weight: 80, lastE1rm: 95, stallCount: 0 }, 2,
+  const r = progressMain('bench', { forWeek: 2, weight: 80, lastE1rm: 95, e1Recent: [], stallCount: 0 }, 2,
     { top: { weight: 80, reps: 5, rpe: 7 }, backoffs: [] }, micro);
   const plan = planMain('bench', r.state, 3, micro);
   // e1RM = 80/0.786 = 101.78 × 0.811 (5 @ 8) = 82.54 → 82,5 (1,25 adım)
@@ -182,14 +187,14 @@ const sets = (w, repsArr, firstRpe) => repsArr.map((r, i) => ({ weight: w, reps:
 test('Çift ilerleme: ilk set üst sınır @ RPE ≤ 8 → artış (son setlerin yorgunluğu cezalandırılmaz)', () => {
   const r = progressDouble(legPress, null, 3, sets(100, [12, 12, 12], 8), 5, S);
   assert.equal(r.state.weight, 105);
-  assert.equal(r.state.targetReps, 8);
+  assert.equal(r.state.targetReps, 9); // 105 kg'da tahmini kapasite ~11,9 → RPE 8 için 9 tekrar (alt sınıra körü körüne sıfırlanmaz)
 });
 
 test('Çift ilerleme: ilk set üst sınır @ RPE 9 → artış; @ RPE 10 → aynı, hedef bir tekrar az', () => {
   assert.equal(progressDouble(legPress, null, 3, sets(100, [12, 11, 10], 9), 5, S).state.weight, 105);
   const r = progressDouble(legPress, null, 3, sets(100, [12, 11, 10], 10), 5, S);
   assert.equal(r.state.weight, 100);
-  assert.equal(r.state.targetReps, 11);
+  assert.equal(r.state.targetReps, 10); // tükeniş → 2 tekrar yedekli hedef
 });
 
 test('Çift ilerleme: ilk set üst sınırda değil → aynı ağırlık, ilk set + 1 tekrar', () => {
@@ -201,8 +206,8 @@ test('Çift ilerleme: ilk set üst sınırda değil → aynı ağırlık, ilk se
   assert.equal(progressDouble(legPress, null, 3, sets(100, [8, 8, 8], 7), 5, S).state.targetReps, 10);
   assert.equal(progressDouble(legPress, null, 3, sets(100, [10, 9, 9], 9), 5, S).state.targetReps, 9);
   assert.equal(progressDouble(legPress, null, 3, sets(100, [10, 9, 8], 10), 5, S).state.targetReps, 8); // tükeniş → RPE 8 için 2 tekrar az
-  // Sonraki set aralığın altına çöktüyse artış yok
-  assert.equal(progressDouble(legPress, null, 3, sets(100, [12, 9, 7], 8), 5, S).state.weight, 100);
+  // Sonraki set alt sınırın 2 altına çöktüyse artış yok
+  assert.equal(progressDouble(legPress, null, 3, sets(100, [12, 7, 5], 8), 5, S).state.weight, 100);
 });
 
 test('Çift ilerleme: aralığın altı → bir adım azalt', () => {
@@ -304,4 +309,68 @@ test('Yeniden kalibrasyon: e1RM yükselir, yapılmış ilerleme korunur', () => 
   assert.equal(r.backoffDrop, 0.1);
   assert.equal(recalibrateMain({ lastE1rm: 81 }, 70, 2).lastE1rm, 86.31);
   assert.equal(planMain('bench', recalibrateMain({ lastE1rm: 81, forWeek: 1, weight: 62.5 }, 70, 2), 2, S).topWeight, 67.5);
+});
+
+// --- Denetimde bulunan hataların tekrar etmemesi için ---------------------------------------
+test('Yardımcı: fazla ağır gelince ağırlık düşer, tükenişte kilitlenmez', () => {
+  // 30 kg, 8@10, 7@10, 6@10 → kapasite 8, hedefte 6 < 8−2 değil... sınırda: 6 = 8−2 → aynı ağırlık, hedef 6
+  const a = progressDouble(legPress, { weight: 30, targetReps: 8 }, 1, [{ weight: 30, reps: 8, rpe: 10 }, { weight: 30, reps: 7, rpe: 10 }, { weight: 30, reps: 6, rpe: 10 }], 5, S);
+  assert.equal(a.state.targetReps, 6); // tükenişe değil, 2 tekrar yedekli hedefe iner
+  // Daha ağır: 6@10 → kapasite 6, hedefte 4 < 6 → bir adım azalt
+  const b = progressDouble(legPress, { weight: 30, targetReps: 8 }, 1, [{ weight: 30, reps: 6, rpe: 10 }], 5, S);
+  assert.equal(b.state.weight, 25);
+  // Lateral 10 kg 12@10 → hedef 11 tekrar (12 değil): bir sonraki hafta tükeniş değil
+  assert.equal(progressDouble(lateral, null, 3, sets(10, [12, 11, 10, 9], 10), 2, S).state.targetReps, 11);
+});
+
+test('Yardımcı: iri ağırlık adımında salınım yok (önce tekrar artar)', () => {
+  // Face pull 15 kg, adım 2,5 (%17): 20 tekrar @ 8 → 17,5'te tahmini hedef tekrar aralığın altında kalırsa artış yok
+  const facePull = { id: 'fp', type: 'double', sets: 3, repMin: 15, repMax: 20, rpe: [8, 8], equipment: 'cable' };
+  const r = progressDouble(facePull, null, 3, sets(15, [20, 19, 18], 8), 2.5, S);
+  assert.equal(r.state.weight, 15);
+  assert.ok(r.state.targetReps > 20 && r.state.targetReps <= 23);
+  assert.match(r.summary, /adım/);
+  // Leg press 140, adım 5 (%3,6): 12@9 → artış
+  assert.equal(progressDouble(legPress, null, 3, sets(140, [12, 11, 10], 9), 5, S).state.weight, 145);
+});
+
+test('Sabit tekrar: son setler tükenişe gidiyorsa artmaz, tutmayan set → azalt', () => {
+  assert.equal(progressDouble(pause, { weight: 100 }, 1, [{ weight: 100, reps: 5, rpe: 7 }, { weight: 100, reps: 5, rpe: 8 }, { weight: 100, reps: 5, rpe: 10 }], 2.5, S).state.weight, 100);
+  assert.equal(progressDouble(pause, { weight: 100 }, 1, [{ weight: 100, reps: 5, rpe: 9.5 }, { weight: 100, reps: 4, rpe: 10 }, { weight: 100, reps: 3, rpe: 10 }], 2.5, S).state.weight, 97.5);
+});
+
+test('Vücut ağırlığı hareketi (adım 0): ağırlık değişmez, tekrar hedefi düşmez', () => {
+  const bw = { id: 'bwx', type: 'double', sets: 3, repMin: 8, repMax: 12, rpe: [8, 8], equipment: 'bodyweight' };
+  const r = progressDouble(bw, null, 3, sets(0, [12, 11, 10], 8), 0, S);
+  assert.equal(r.state.weight, 0);
+  assert.ok(r.state.targetReps >= 12);
+  assert.doesNotMatch(r.summary, /artış, hedef 8/);
+});
+
+test('Ana hareket: artışlar plaka ızgarasında; adım ayarı değişince plan yeniden yuvarlanır', () => {
+  const s5 = { ...S, barbellStep: 5 };
+  assert.equal(run('squat', 3, { weight: 100, reps: 5, rpe: 8 }, s5).state.weight, 105);
+  assert.equal(planMain('bench', { forWeek: 3, weight: 78.75, lastE1rm: 95 }, 4, S).topWeight, 77.5);
+});
+
+test('Ana hareket: zorlanılan ağırlık H2→H3 korumasıyla tekrar verilmez', () => {
+  const r = progressMain('squat', { forWeek: 2, weight: 100, lastE1rm: 120, e1Recent: [] }, 2, { top: { weight: 100, reps: 5, rpe: 9.5 } }, S);
+  assert.ok(planMain('squat', r.state, 3, S).topWeight < 100);
+});
+
+test('Dirsek: tutma "durma" sayılmaz; 6+ ağrıda yük azalır', () => {
+  let st = { forWeek: 1, weight: 60, lastE1rm: 80, stallCount: 0 };
+  st = progressMain('bench', st, 1, { top: { weight: 60, reps: 5, rpe: 6 }, elbowPain: 5 }, S).state;
+  const r = progressMain('bench', st, 2, { top: { weight: 60, reps: 5, rpe: 6 }, elbowPain: 5 }, S);
+  assert.equal(r.state.weight, 60);
+  assert.equal(r.stalled, false);
+  assert.equal(progressMain('bench', st, 2, { top: { weight: 60, reps: 5, rpe: 7 }, elbowPain: 7 }, S).state.weight, 55); // 57 → aşağı yuvarla
+  assert.equal(progressDouble(legPress, null, 3, sets(100, [9, 8, 7], 8), 5, S, 7).state.weight, 95);
+});
+
+test('e1RM yumuşatma: normal ilerlemede son değer, aykırı günde ortalama', async () => {
+  const { smoothE1rm } = await import('../js/logic/progression.js');
+  assert.equal(smoothE1rm([100, 103]), 103);
+  assert.equal(smoothE1rm([100, 110]), 105);
+  assert.equal(smoothE1rm([100]), 100);
 });
