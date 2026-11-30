@@ -1,5 +1,6 @@
-// Çevrimdışı çalışma: önbellekten sun, arka planda güncelle (stale-while-revalidate).
-const CACHE = 'powerbuilding-v21';
+// Çevrimdışı çalışma: internet varsa her zaman en yeni sürüm (ağ önce), yoksa / 4 sn içinde yanıt
+// gelmezse önbellekteki sürüm. Böylece güncellemeler ilk açılışta gelir, salonda çekmese de açılır.
+const CACHE = 'powerbuilding-v22';
 const ASSETS = [
   './', 'index.html', 'css/style.css', 'program.json', 'manifest.webmanifest',
   'js/app.js', 'js/storage.js', 'js/sync.js', 'js/logic/progression.js', 'js/logic/rpe.js', 'js/logic/rounding.js', 'js/logic/program.js', 'js/logic/bodyweight.js', 'js/logic/merge.js', 'js/logic/schedule.js', 'js/crypto.js',
@@ -19,11 +20,16 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   if (/\/vault\.json$/.test(new URL(e.request.url).pathname)) return; // giriş bilgisi her zaman güncel
   e.respondWith(caches.open(CACHE).then(async (cache) => {
-    const cached = await cache.match(e.request, { ignoreSearch: true });
-    const network = fetch(e.request).then((res) => {
+    const cached = () => cache.match(e.request, { ignoreSearch: true });
+    try {
+      const res = await Promise.race([
+        fetch(e.request, { cache: 'no-cache' }),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('yavaş ağ')), 4000)),
+      ]);
       if (res.ok) cache.put(e.request, res.clone());
       return res;
-    }).catch(() => cached);
-    return cached || network;
+    } catch {
+      return (await cached()) || Response.error();
+    }
   }));
 });
