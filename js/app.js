@@ -921,10 +921,19 @@ function renderSettings() {
       <p class="muted small">Bunları değiştirip kaydedersen ana hareketlerin ağırlıkları yeniden hesaplanır (yaptığın antrenmanlardaki ilerleme korunur).</p>
       <p class="muted small">Güncel e1RM: ${mains.map((m) => `${esc(m.name)} ${fmtKg(data.exState[m.id]?.lastE1rm ?? mainStateFor(m)?.lastE1rm)} kg`).join(' · ')}</p>
 
-      <h2>Yuvarlama ve adımlar</h2>
-      <label class="check"><input type="checkbox" name="benchMicroplates" ${s.benchMicroplates ? 'checked' : ''}> Bench için 1,25 kg adım (küçük plaka var)</label>
+      <h2>Eskiden yaptığın en iyi (isteğe bağlı)</h2>
+      <p class="muted small">Ara vermeden önce ulaştığın en iyi. Şu anki gücün bunun altındayken ana hareketlerde artışlar 2 katı olur (kas hafızası); eski seviyeye yaklaşınca normale döner. Bilmiyorsan boş bırak.</p>
+      ${['squat', 'bench', 'deadlift'].map((l) => `
+        <div class="grid2">
+          <label class="field"><span>${LIFT_NAMES[l]} (kg)</span><input name="pb_w_${l}" inputmode="decimal" value="${s.prevBest?.[l]?.weight ?? ''}" placeholder="örn. 100"></label>
+          <label class="field"><span>× kaç tekrar</span><input name="pb_r_${l}" inputmode="numeric" value="${s.prevBest?.[l]?.reps ?? ''}" placeholder="1"></label>
+        </div>`).join('')}
+
+      <h2>Plakalar ve adımlar</h2>
+      <label class="field"><span>Salondaki en küçük halter plakası</span>
+        <select name="smallestPlate">${[[0.5, '0,5 kg (artış 1 kg)'], [1, '1 kg (artış 2 kg)'], [1.25, '1,25 kg (artış 2,5 kg)'], [2.5, '2,5 kg (artış 5 kg)']]
+          .map(([v, t]) => `<option value="${v}" ${s.barbellStep === v * 2 ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <div class="grid2">
-        <label class="field"><span>Halter (kg)</span><input name="barbellStep" inputmode="decimal" value="${fmtKg(s.barbellStep)}"></label>
         <label class="field"><span>Dumbbell (kg)</span><input name="dumbbellStep" inputmode="decimal" value="${fmtKg(s.dumbbellStep)}"></label>
         <label class="field"><span>Makine (kg)</span><input name="machineStep" inputmode="decimal" value="${fmtKg(s.machineStep)}"></label>
         <label class="field"><span>Kablo (kg)</span><input name="cableStep" inputmode="decimal" value="${fmtKg(s.cableStep)}"></label>
@@ -991,11 +1000,19 @@ function renderSettings() {
 function saveSettings(form) {
   const f = new FormData(form);
   const s = S();
-  for (const k of ['barbellStep', 'dumbbellStep', 'machineStep', 'cableStep']) {
+  for (const k of ['dumbbellStep', 'machineStep', 'cableStep']) {
     const v = num(f.get(k));
     if (v > 0) s[k] = v;
   }
-  s.benchMicroplates = !!f.get('benchMicroplates');
+  const sp = num(f.get('smallestPlate'));
+  if (sp > 0) s.barbellStep = sp * 2;
+  delete s.benchMicroplates;
+  s.prevBest = s.prevBest || {};
+  for (const l of ['squat', 'bench', 'deadlift']) {
+    const pw = num(f.get(`pb_w_${l}`));
+    const pr = num(f.get(`pb_r_${l}`));
+    s.prevBest[l] = pw > 0 ? { weight: pw, reps: pr > 0 ? Math.round(pr) : 1 } : null;
+  }
   s.timer = !!f.get('timer');
   s.elbowTracking = !!f.get('elbowTracking');
   s.theme = f.get('theme');

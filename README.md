@@ -64,7 +64,9 @@ Ağırlık adımı büyük olan yardımcılarda (ör. 8 kg dumbbell'de −%10 = 
 **Takvim ve tahmin:** Program sekmesinde önümüzdeki 9 haftanın tarihleri ve "her hafta hedef RPE tutulursa" varsayımıyla tahmini top set'ler.
 **e1RM rekoru:** Ana harekette önceki en iyi e1RM'den ≥ 0,5 kg yüksekse antrenman sonunda gösterilir. Gerçek 1RM denemesi programda yok (bilerek).
 
-**Yuvarlama:** her zaman aşağı. Halter 2,5 kg (bench için 1,25 kg seçeneği), dumbbell/makine/kablo adımları ayarlardan; hareket bazında da ayarlanabilir.
+**Yuvarlama:** her zaman aşağı. Halter adımı = 2 × salondaki en küçük plaka (1,25 kg plaka → 2,5 kg; bench dahil en küçük artış budur). Dumbbell/makine/kablo adımları ayarlardan; hareket bazında da ayarlanabilir.
+
+**Geri dönüş modu:** Ayarlar'a eskiden yapılan en iyi (ağırlık × tekrar) girilirse, şu anki e1RM bunun %95'inin altındayken ana hareket artışları 2 katı olur (bench: hedefte +2,5 / kolay +5; squat-deadlift: hedefte +5 / kolay +10). RPE kuralı aynen geçerli. Dayanak: daha önce kazanılmış kuvvet daha hızlı geri gelir (Staron 1991; Seaborne 2018).
 
 ## Yerelde çalıştırma
 ES modülleri `file://` üzerinden çalışmaz, küçük bir sunucu gerekir:

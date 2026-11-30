@@ -12,6 +12,7 @@ export function defaultData() {
       ...DEFAULT_SETTINGS,
       fiveRm: { squat: null, bench: null, deadlift: null },
       fiveRmRir: 2,          // 5RM'den sonra kaç tekrar daha yapılabilirdi (2 = rahat)
+      prevBest: { squat: null, bench: null, deadlift: null }, // eskiden yapılan en iyi {weight, reps}
       increments: {},       // hareket bazlı adım (id → kg)
       restMain: 240,        // sn
       restAccessory: 105,   // sn
@@ -38,7 +39,7 @@ export function migrate(data) {
     ...d,
     ...data,
     version: DATA_VERSION,
-    settings: { ...d.settings, ...(data.settings || {}), fiveRm: { ...d.settings.fiveRm, ...(data.settings?.fiveRm || {}) } },
+    settings: { ...d.settings, ...(data.settings || {}), fiveRm: { ...d.settings.fiveRm, ...(data.settings?.fiveRm || {}) }, prevBest: { ...d.settings.prevBest, ...(data.settings?.prevBest || {}) } },
     position: { ...d.position, ...(data.position || {}) },
     exState: data.exState || {},
     sessions: Array.isArray(data.sessions) ? data.sessions : [],

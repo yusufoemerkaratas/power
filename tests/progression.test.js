@@ -5,7 +5,7 @@ import {
   progressDouble, planDouble, advancePosition, mainIncrements, exerciseStep, bestE1rm, backoffWeight,
 } from '../js/logic/progression.js';
 
-const micro = { ...S, benchMicroplates: true };
+const micro = { ...S, barbellStep: 1.25 }; // 0,625'lik plaka (nadir) — en küçük artış 1,25
 
 test('Blok tablosu', () => {
   assert.equal(blockFor(1).topRpe, 7);
@@ -86,11 +86,12 @@ test('Ana hareket artışları: squat/deadlift', () => {
   assert.equal(run('squat', 3, { weight: 100, reps: 5, rpe: 9.5 }).state.weight, 97.5); // hedef 8, 9,5 → azalt
 });
 
-test('Ana hareket artışları: bench (küçük plakalı / plakasız)', () => {
+test("Ana hareket artışları: bench en az 2,5 kg (1,25'lik plaka her iki yana)", () => {
   assert.equal(run('bench', 3, { weight: 80, reps: 5, rpe: 7 }).state.weight, 82.5);
-  assert.equal(run('bench', 3, { weight: 80, reps: 5, rpe: 8 }, micro).state.weight, 81.25);
   assert.equal(run('bench', 3, { weight: 80, reps: 5, rpe: 8 }).state.weight, 82.5);
-  assert.deepEqual(mainIncrements('bench', micro), { big: 2.5, normal: 1.25 });
+  assert.deepEqual(mainIncrements('bench', S), { big: 2.5, normal: 2.5 });
+  // En küçük plaka 2,5 kg ise (adım 5) artış 5 kg
+  assert.equal(run('bench', 3, { weight: 80, reps: 5, rpe: 8 }, { ...S, barbellStep: 5 }).state.weight, 85);
   assert.equal(run('bench', 3, { weight: 80, reps: 5, rpe: 7, formBreak: true }, micro).state.weight, 75); // 76 → 75
 });
 
@@ -257,7 +258,7 @@ test('Adım seçimi: hareket ayarı > tanım > ekipman', () => {
   assert.equal(exerciseStep(lateral, S, { lateral: 1 }), 1);
   assert.equal(exerciseStep({ ...legPress, increment: 7 }, S), 7);
   assert.equal(exerciseStep(legPress, S), 5);
-  assert.equal(exerciseStep({ id: 'b', equipment: 'barbell', lift: 'bench' }, micro), 1.25);
+  assert.equal(exerciseStep({ id: 'b', equipment: 'barbell', lift: 'bench' }, S), 2.5);
 });
 
 test('Sıra ilerlemesi takvime değil sıraya göre', () => {
@@ -383,4 +384,26 @@ test('Aynı performans + aynı hedef = aynı ağırlık (blok geçişinde yuvarl
     if (planMain('squat', { ...r.state, forWeek: 2, weight: null }, 3, S).topWeight !== x) bad++;
   }
   assert.equal(bad, 0);
+});
+
+test('Geri dönüş modu: eski en iyinin altındayken artışlar 2 katı, yaklaşınca normal', async () => {
+  const { isReturning, previousBestE1rm } = await import('../js/logic/progression.js');
+  const sPB = { ...S, prevBest: { bench: { weight: 100, reps: 1 }, squat: { weight: 140, reps: 5 } } };
+  assert.equal(Math.round(previousBestE1rm('bench', sPB)), 100);
+  const st = { forWeek: 3, weight: 70, lastE1rm: 86, e1Recent: [86], stallCount: 0 };
+  assert.ok(isReturning('bench', st, sPB));
+  // Bench hedefte → +2,5; kolay → +5
+  assert.equal(progressMain('bench', st, 3, { top: { weight: 70, reps: 5, rpe: 8 } }, sPB).state.weight, 72.5);
+  assert.equal(progressMain('bench', st, 3, { top: { weight: 70, reps: 5, rpe: 7 } }, sPB).state.weight, 75);
+  // Squat: hedefte +5, kolay +10
+  const sq = { forWeek: 3, weight: 120, lastE1rm: 145, e1Recent: [145], stallCount: 0 };
+  assert.equal(progressMain('squat', sq, 3, { top: { weight: 120, reps: 5, rpe: 8 } }, sPB).state.weight, 125);
+  assert.equal(progressMain('squat', sq, 3, { top: { weight: 120, reps: 5, rpe: 7 } }, sPB).state.weight, 130);
+  // Zorlanınca yine durur
+  assert.equal(progressMain('bench', st, 3, { top: { weight: 70, reps: 5, rpe: 9 } }, sPB).state.weight, 70);
+  // Eski seviyenin %95'ine yaklaşınca normal
+  assert.equal(isReturning('bench', { lastE1rm: 96 }, sPB), false);
+  assert.equal(progressMain('bench', { ...st, lastE1rm: 96, e1Recent: [96] }, 3, { top: { weight: 78, reps: 5, rpe: 7 } }, sPB).state.weight, 80); // normal mod: 78 + 2,5 → ızgara 80
+  // Eski en iyi girilmemişse normal
+  assert.equal(isReturning('bench', st, S), false);
 });

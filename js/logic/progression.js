@@ -9,8 +9,7 @@ import { roundDown, round2, fmtKg, fmtDelta } from './rounding.js';
 // ---------------------------------------------------------------------------
 
 export const DEFAULT_SETTINGS = {
-  barbellStep: 2.5,        // halter yuvarlama adımı (kg)
-  benchMicroplates: false, // bench için 1,25 kg adım (küçük plaka varsa)
+  barbellStep: 2.5,        // halter adımı (kg) = 2 × salondaki en küçük plaka (1,25 kg plaka → 2,5)
   dumbbellStep: 2,         // dumbbell adımı (tek dumbbell, kg)
   machineStep: 5,          // makine adımı
   cableStep: 2.5,          // kablo adımı
@@ -69,16 +68,34 @@ export function nextWeek(week) {
 
 /** Ana hareket için yuvarlama adımı. */
 export function mainStep(lift, s) {
-  if (lift === 'bench' && s.benchMicroplates) return 1.25;
-  return s.barbellStep;
+  return s.barbellStep > 0 ? s.barbellStep : 2.5;
 }
 
-/** Ana hareket artışları (spesifikasyon tablosu). */
-export function mainIncrements(lift, s) {
-  if (lift === 'bench') {
-    return { big: 2.5, normal: s.benchMicroplates ? 1.25 : 2.5 };
-  }
-  return { big: 5, normal: 2.5 };
+/**
+ * Ana hareket artışları. Barın iki yanına plaka takıldığı için en küçük artış = 2 × en küçük plaka
+ * (barbellStep); artışlar her zaman bu ızgaraya oturur.
+ * Geri dönüş modu (returning): eskiden ulaşılmış güce geri dönerken artışlar 2 katı — daha önce
+ * kazanılmış kuvvet ilk kez kazanılandan hızlı geri gelir ("kas hafızası": Staron 1991, Seaborne 2018).
+ * RPE kuralı aynen geçerli: zorlanırsa ağırlık yine durur/düşer.
+ */
+export function mainIncrements(lift, s, returning = false) {
+  const base = lift === 'bench' ? { big: 2.5, normal: 2.5 } : { big: 5, normal: 2.5 };
+  if (!returning) return base;
+  return lift === 'bench' ? { big: 5, normal: 2.5 } : { big: 10, normal: 5 };
+}
+
+/** Eskiden yapılan en iyi (ağırlık × tekrar, tükenişe yakın) → e1RM; yoksa null. */
+export function previousBestE1rm(lift, s) {
+  const pb = s?.prevBest?.[lift];
+  if (!pb || !(pb.weight > 0)) return null;
+  return e1rm(pb.weight, Math.min(12, Math.max(1, Math.round(pb.reps || 1))), 10);
+}
+
+/** Geri dönüş: şu anki e1RM eski en iyinin %95'inden düşükse. */
+export function isReturning(lift, state, s) {
+  const prevBest = previousBestE1rm(lift, s);
+  const cur = state?.lastE1rm;
+  return !!(prevBest && cur && cur < prevBest * 0.95);
 }
 
 /** Yardımcı hareket adımı: hareket bazlı ayar > hareket tanımı > ekipman varsayılanı. */
@@ -86,7 +103,7 @@ export function exerciseStep(ex, s, overrides = {}) {
   if (overrides[ex.id] > 0) return Number(overrides[ex.id]);
   if (ex.increment > 0) return ex.increment;
   switch (ex.equipment) {
-    case 'barbell': return ex.lift === 'bench' && s.benchMicroplates ? 1.25 : s.barbellStep;
+    case 'barbell': return s.barbellStep;
     case 'dumbbell': return s.dumbbellStep;
     case 'cable': return s.cableStep;
     case 'bodyweight': return 0;
@@ -258,7 +275,8 @@ export function progressMain(lift, state, week, perf, s) {
     return { state: { ...prev }, summary: 'Top set (ağırlık, tekrar, RPE) eksik: plan değişmedi.', stalled: false };
   }
 
-  const inc = mainIncrements(lift, s);
+  const returning = isReturning(lift, prev, s);
+  const inc = mainIncrements(lift, s, returning);
   const step = mainStep(lift, s);
   const w = top.weight;
   const cls = classifyTopSet(top, block);
@@ -328,7 +346,8 @@ export function progressMain(lift, state, week, perf, s) {
   const base = sameBlockAsPrev ? (prev.stallCount || 0) : 0;
   const stallCount = elbowHold ? base : next <= w ? base + 1 : 0;
 
-  const summary = `${why} (${fmtDelta(next - w)} kg → ${fmtKg(next)} kg).${backNote}`;
+  const retNote = returning && next > w + (lift === 'bench' ? 2.5 : 2.5) ? ' Geri dönüş: eski seviyenin altındasın, artış hızlandırıldı.' : '';
+  const summary = `${why} (${fmtDelta(next - w)} kg → ${fmtKg(next)} kg).${retNote}${backNote}`;
   return {
     state: {
       lastE1rm: one ? smoothE1rm(e1Recent) : prev.lastE1rm ?? null,
