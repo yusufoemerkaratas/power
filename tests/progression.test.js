@@ -47,7 +47,7 @@ test('Geri set düşüş oranları (RPE tablosundan)', () => {
 test('Canlı geri set: o günkü top set performansından', () => {
   // 100 × 5 @ 8 → e1RM 123,3 → 5 @ 6,5 = %77,4 → 95,4 → 95
   assert.equal(backoffFromTop('squat', { weight: 100, reps: 5, rpe: 8 }, 3, false, S), 95);
-  // Zor gün: aynı top set RPE 9 → e1RM 119,5 × 0,774 = 92,47 → 90
+  // Zor gün: aynı top set RPE 9 → e1RM 119,5 × 0,774 = 92,47 → 90 (her zaman aşağı)
   assert.equal(backoffFromTop('squat', { weight: 100, reps: 5, rpe: 9 }, 3, false, S), 90);
   // Form bozuldu → RPE 10 kabul
   assert.equal(backoffFromTop('squat', { weight: 100, reps: 5, rpe: 7, formBreak: true }, 3, false, S), 87.5);
@@ -303,8 +303,8 @@ test('"Rahat 5 tekrar" (2 tekrar daha yapabilirdi) başlangıcı', () => {
 
 test('Yeniden kalibrasyon: e1RM yükselir, yapılmış ilerleme korunur', () => {
   const st = { lastE1rm: 90, forWeek: 3, weight: 70, stallCount: 1, backoffDrop: 0.1 };
-  const r = recalibrateMain(st, 70, 2); // 86,3 < 90 → 90 korunur
-  assert.equal(r.lastE1rm, 90);
+  const r = recalibrateMain(st, 70, 2); // açık onay: yeni değer geçerli (düşürmek mümkün)
+  assert.equal(r.lastE1rm, 86.31);
   assert.equal(r.forWeek, null);
   assert.equal(r.backoffDrop, 0.1);
   assert.equal(recalibrateMain({ lastE1rm: 81 }, 70, 2).lastE1rm, 86.31);
@@ -373,4 +373,14 @@ test('e1RM yumuşatma: normal ilerlemede son değer, aykırı günde ortalama', 
   assert.equal(smoothE1rm([100, 103]), 103);
   assert.equal(smoothE1rm([100, 110]), 105);
   assert.equal(smoothE1rm([100]), 100);
+});
+
+test('Aynı performans + aynı hedef = aynı ağırlık (blok geçişinde yuvarlama kaybı yok)', () => {
+  // H2'de X × 5 @ RPE 8 → H3 hedefi 5 @ RPE 8 → plan X olmalı (eskiden 27/57 ağırlıkta X − 2,5)
+  let bad = 0;
+  for (let x = 60; x <= 200; x += 2.5) {
+    const r = progressMain('squat', { forWeek: 2, weight: x, lastE1rm: 0, e1Recent: [] }, 2, { top: { weight: x, reps: 5, rpe: 8 } }, S);
+    if (planMain('squat', { ...r.state, forWeek: 2, weight: null }, 3, S).topWeight !== x) bad++;
+  }
+  assert.equal(bad, 0);
 });

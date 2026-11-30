@@ -328,3 +328,8 @@ body.locked .tabbar { display: none; }
 .rir4 { grid-template-columns: repeat(4, 1fr); }
 label.chip { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 56px; cursor: pointer; }
 label.chip small { font-size: .7rem; opacity: .8; font-weight: 500; }
+
+/* Dinlenme sayacı açıkken aktif set altında kalmasın */
+body:has(.timer:not([hidden])) main { padding-bottom: 160px; }
+.stepper button { min-width: 44px; }
+.linkbtn.inline { padding: 8px 4px; min-height: 40px; }

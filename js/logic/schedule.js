@@ -48,10 +48,13 @@ export function mondayOf(date = new Date()) {
  * Önümüzdeki haftaların tahmini başlangıç tarihleri. Bu hafta = mevcut sıra haftası varsayılır.
  * Dönen: [{ cycle, week, start: Date }] (count adet, döngü sınırını geçer)
  */
-export function upcomingWeeks(position, count = CYCLE_WEEKS, today = new Date()) {
+export function upcomingWeeks(position, count = CYCLE_WEEKS, today = new Date(), lastSessionDate = null) {
   const out = [];
   let { cycle, week } = position;
   const m = mondayOf(today);
+  // Sıradaki program haftası henüz başlamadıysa (gün 1 sırada) ve bu takvim haftasında zaten
+  // antrenman yapıldıysa, o hafta bitmiş demektir: sıradaki hafta gelecek pazartesi başlar.
+  if (position.day === 0 && lastSessionDate && new Date(lastSessionDate) >= m) m.setDate(m.getDate() + 7);
   for (let i = 0; i < count; i++) {
     const start = new Date(m); start.setDate(m.getDate() + i * 7);
     out.push({ cycle, week, start });

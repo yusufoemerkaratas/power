@@ -59,7 +59,7 @@ export function assessChange(change) {
   if (!change) return null;
   const p = change.pct;
   if (p <= -1) return { level: 'fast', text: 'Haftada %1\'den hızlı veriyorsun. Güç kaybı riski artar; açığı biraz azaltmayı düşün.' };
-  if (p <= -0.4) return { level: 'ok', text: 'İyi tempo (haftada ~%0,5–1). Güç korunarak yağ kaybı için ideal aralık.' };
+  if (p <= -0.4) return { level: 'ok', text: 'İyi tempo (haftada ~%0,4–1). Güç korunarak yağ kaybı için ideal aralık.' };
   if (p < 0.25) return { level: 'slow', text: 'Kilo pek değişmiyor. Hedef kilo vermekse açık yetersiz olabilir.' };
   return { level: 'gain', text: 'Kilo artıyor. Hedef kilo vermekse kaloriye tekrar bak.' };
 }

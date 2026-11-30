@@ -110,13 +110,14 @@ export function initMainState(fiveRm, rir = 0) {
 }
 
 /**
- * Başlangıç ağırlığı düzeltilince: e1RM yeni değere çekilir (yapılmış antrenmanlardan
- * gelen daha yüksek e1RM varsa o korunur) ve bu haftanın ağırlığı e1RM'den yeniden hesaplanır.
+ * Başlangıç ağırlığı düzeltilince (kullanıcı onayıyla): e1RM yeni değere çekilir ve bu haftanın
+ * ağırlığı e1RM'den yeniden hesaplanır. Geri set ayarı vb. diğer durum korunur.
  */
 export function recalibrateMain(state, fiveRm, rir = 0) {
   const fresh = initMainState(fiveRm, rir);
   if (!state) return fresh;
-  const e = Math.max(state.lastE1rm || 0, fresh.lastE1rm || 0);
+  // Kullanıcı açıkça onayladı: yeni başlangıç değeri geçerli (düşürmek de mümkün olmalı)
+  const e = fresh.lastE1rm || state.lastE1rm || 0;
   return { ...state, lastE1rm: e, e1Recent: [e], forWeek: null, weight: null, stallCount: 0, reason: null };
 }
 
@@ -269,7 +270,7 @@ export function progressMain(lift, state, week, perf, s) {
   switch (cls) {
     case 'drop':
       next = down(0.05);
-      why = `${top.formBreak ? 'Form bozuldu işaretlendi' : `${rpeTxt} (tükeniş)`} → %5 düşüş`;
+      why = `${top.formBreak ? 'Form bozuldu işaretlendi' : `${rpeTxt} (tükeniş)`} → ~%5 düşüş (aşağı yuvarlanır)`;
       break;
     case 'grind':
       next = down(0.025);

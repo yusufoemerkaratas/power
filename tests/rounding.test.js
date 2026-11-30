@@ -4,7 +4,9 @@ import { roundDown, fmtKg, fmtDelta } from '../js/logic/rounding.js';
 
 test('Her zaman aşağı yuvarlar', () => {
   assert.equal(roundDown(101.3, 2.5), 100);
-  assert.equal(roundDown(102.49, 2.5), 100);
+  assert.equal(roundDown(102.4, 2.5), 100);
+  assert.equal(roundDown(102.47, 2.5), 100);
+  assert.equal(roundDown(102.495, 2.5), 102.5); // 10 g tolerans (e1RM yuvarlama kırıntısı)
   assert.equal(roundDown(102.5, 2.5), 102.5);
   assert.equal(roundDown(61.2, 1.25), 60);
   assert.equal(roundDown(63.75, 1.25), 63.75);

@@ -45,3 +45,11 @@ test('Rekor tespiti', () => {
   assert.equal(isNewRecord(100, 100.3), false);
   assert.equal(isNewRecord(null, 100), false);
 });
+
+test('Takvim: hafta bitince sıradaki hafta gelecek pazartesiden başlar', () => {
+  const fri = new Date('2026-12-04T18:00:00'); // Cuma, 4. gün yapıldı
+  const w = upcomingWeeks({ cycle: 1, week: 2, day: 0 }, 2, fri, '2026-12-04T17:00:00');
+  assert.equal(w[0].start.getDate(), 7); // 7 Aralık Pazartesi
+  // Hafta ortasında (gün 2 sırada) bu haftanın pazartesisi
+  assert.equal(upcomingWeeks({ cycle: 1, week: 2, day: 2 }, 1, fri, '2026-12-03T17:00:00')[0].start.getDate(), 30);
+});

@@ -28,7 +28,9 @@ const app = document.getElementById('app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (v) => {
   if (v == null || v === '') return null;
-  const n = Number(String(v).replace(',', '.'));
+  const m = String(v).replace(',', '.').match(/-?\d+(\.\d+)?/);
+  if (!m) return null;
+  const n = Number(m[0]);
   return Number.isFinite(n) ? n : null;
 };
 const program = () => data.program || defaultProgram;
@@ -98,15 +100,18 @@ function basePlan(ex, week) {
 
 /** Hareketin en son yapıldığı antrenman: { date, weight } (top set veya son setin ağırlığı). */
 function lastPerformance(id) {
+  let found = null;
   for (let i = data.sessions.length - 1; i >= 0; i--) {
-    const e = data.sessions[i].exercises.find((x) => x.id === id && x.sets.length);
-    if (e) {
-      const top = e.sets.find((x) => x.kind === 'top');
-      const ss = data.sessions[i];
-      return { date: ss.date, cycle: ss.cycle, week: ss.week, weight: top ? top.weight : e.sets[e.sets.length - 1].weight };
-    }
+    const ss = data.sessions[i];
+    const e = ss.exercises.find((x) => x.id === id && x.sets.length);
+    if (!e) continue;
+    const top = e.sets.find((x) => x.kind === 'top');
+    const w = top ? top.weight : e.sets[0].weight;
+    if (!found) found = { date: ss.date, cycle: ss.cycle, week: ss.week, weight: w };
+    // Ana harekette baz ağırlık: son NORMAL hafta (hafif hafta ağırlığı yanıltıcı)
+    if (e.type !== 'main' || ss.week !== 9) { found.weight = w; return found; }
   }
-  return null;
+  return found;
 }
 
 /** Plan + kaçırılan antrenman düzeltmesi (uzun aradan sonra ağırlığı güvenli tarafa çeker). */
@@ -115,8 +120,17 @@ function planFor(ex, week) {
   const last = lastPerformance(ex.id);
   const first = plan.sets[0];
   if (!last || first?.weight == null || ex.type === 'light') return plan;
-  const adj = gapAdjust({ daysSince: daysBetween(last.date), planned: first.weight, lastWeight: last.weight, step: stepFor(ex) });
+  const step = stepFor(ex);
+  const adj = gapAdjust({ daysSince: daysBetween(last.date), planned: first.weight, lastWeight: last.weight, step });
   if (adj.level === 'none') return plan;
+  if (ex.type !== 'main' && step > 0 && last.weight > 0 && (last.weight - adj.weight) / last.weight > 0.12) {
+    // Ör. 8 kg dumbbell'de −%10 → 6 kg (−%25) olurdu: ağırlık aynı kalsın, tekrar alt sınıra insin
+    const w = Math.min(first.weight, last.weight);
+    plan.sets.forEach((x, k) => { x.weight = w; x.reps = Math.max(1, ex.repMin - k); });
+    plan.reason = `${daysBetween(last.date)} gündür yapılmadı → ağırlık adımı büyük olduğu için ağırlık aynı, tekrar alt sınırda (${ex.repMin}). Normal plan: ${plan.reason || ''}`.trim();
+    plan.gap = adj;
+    return plan;
+  }
   for (const x of plan.sets) {
     if (x.kind === 'backoff') x.weight = backoffWeight(ex.lift, adj.weight, plan.backoffDrop ?? S().backoffDrop, S());
     else x.weight = adj.weight;
@@ -246,12 +260,12 @@ function renderHome() {
     <p>Kalori açığında bu normal. Bir sonraki bloğa veya hafif haftaya geçmeyi düşünebilirsin. Otomatik geçiş yapılmaz.</p>
     ${bw.assessChange(bw.weeklyChange(data.bodyweight))?.level === 'fast' ? '<p class="small"><b>Not:</b> Kilo da hızlı düşüyor (haftada %1+). Duraklamanın sebebi büyük ihtimalle bu.</p>' : ''}
     <div class="row gap wrap">
-      ${nb !== 9 ? `<button class="btn" data-action="jump" data-week="${nb}">Sonraki bloğa geç (Hafta ${nb})</button>` : ''}
+      ${nb !== 9 && nb !== pos.week + 1 ? `<button class="btn" data-action="jump" data-week="${nb}">Sonraki bloğa geç (Hafta ${nb})</button>` : ''}
       <button class="btn" data-action="jump" data-week="9">Hafif haftaya geç (Hafta 9)</button>
-      <button class="btn ghost" data-action="dismiss-stall" data-id="${e.id}">Devam et</button>
+      <button class="btn ghost" data-action="dismiss-stall" data-id="${esc(e.id)}">Devam et</button>
     </div>
   </section>`).join('')}
-  <p class="center"><button class="linkbtn inline" data-action="skip-day">Bu günü atla</button></p>`;
+  ${d ? '' : '<p class="center"><button class="linkbtn inline" data-action="skip-day">Bu günü atla</button></p>'}`;
 }
 
 function startWorkout() {
@@ -407,7 +421,7 @@ function renderSet(e, ei, s, si, label) {
     </details>
     <div class="set-foot">
       ${s.kind === 'top' ? `<button class="chip flag ${s.formBreak ? 'on' : ''}" data-action="form">Form bozuldu</button>` : ''}
-      <button class="linkbtn" data-action="done">${s.done ? 'Seti geri al' : 'RPE girmeden kaydet'}</button>
+      <button class="linkbtn" data-action="done">${s.done ? 'Kaydı kaldır' : 'RPE girmeden kaydet'}</button>
     </div>
   </div>`;
 }
@@ -415,6 +429,14 @@ function renderSet(e, ei, s, si, label) {
 function finishWorkout() {
   const d = data.draft;
   const pending = d.exercises.reduce((a, e) => a + e.sets.filter((s) => !s.done).length, 0);
+  const doneCount = d.exercises.reduce((a, e) => a + e.sets.filter((s) => s.done).length, 0);
+  if (!doneCount) {
+    if (!confirm('Hiç set kaydedilmedi. Bu antrenman atlanmış sayılıp sıradaki güne geçilsin mi?')) return;
+    data.draft = null;
+    data.position = advancePosition(d.pos, program().days.length);
+    mark('progress'); persist(); stopTimer(); view = 'home'; render(); autoSync();
+    return;
+  }
   if (pending && !confirm(`${pending} set kaydedilmedi. Kaydedilmeyen setler hesaba katılmaz. Bitirilsin mi?`)) return;
   const week = d.pos.week;
   const results = [];
@@ -505,7 +527,7 @@ function renderSummary() {
 function renderForecast() {
   if (!hasStart()) return '';
   const pos = data.position;
-  const weeks = upcomingWeeks(pos, CYCLE_WEEKS);
+  const weeks = upcomingWeeks(pos, CYCLE_WEEKS, new Date(), data.sessions[data.sessions.length - 1]?.date);
   const days = program().days;
   const mains = uniqueExercises(program()).filter((e) => e.type === 'main');
   const fmtD = (d) => d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' });
@@ -519,6 +541,8 @@ function renderForecast() {
       if (doneThisWeek && i === 0) return last && last.cycle === pos.cycle && last.week === pos.week ? `✓ ${fmtKg(last.weight)}` : '<span class="muted">atlandı</span>';
       const x = proj[doneThisWeek ? i - 1 : i];
       if (!x || x.weight == null) return '–';
+      // Bu haftanın satırı: uzun ara düzeltmesi dahil gerçek plan
+      if (i === 0 && !doneThisWeek) { const pl = planFor(ex, pos.week); if (pl.topWeight != null) x.weight = pl.topWeight; }
       return x.deload ? `${fmtKg(x.weight)} <small>2×${x.reps}</small>` : `${fmtKg(x.weight)} <small>×${x.reps}</small>`;
     });
   });
@@ -551,7 +575,7 @@ function renderProgram() {
   <details class="card guide" ${first ? 'open' : ''}>
     <summary><h2>Nasıl kullanılır?</h2></summary>
     <ol class="steps">
-      <li><b>Salona gidince</b> Antrenman sekmesinde <b>Antrenmanı başlat</b>'a bas. Bugün hangi gün olduğunu uygulama bilir, sırayı takip eder.</li>
+      <li><b>Salona gidince</b> Ana sayfada <b>Antrenmanı başlat</b>'a bas. Bugün hangi gün olduğunu uygulama bilir, sırayı takip eder.</li>
       <li>Her hareket için ağırlık ve tekrar <b>hazır yazılı</b> gelir. Farklı yaptıysan − / + ile düzelt.</li>
       <li>Seti bitirince <b>"kaç tekrar daha yapabilirdin?"</b> sorusuna cevap ver: 0, 1, 2, 3 veya 4+. Bu kadar. Set kaydedilir, dinlenme sayacı başlar, sıradaki set açılır.</li>
       <li>Bir hareketi ilk kez yapıyorsan ağırlık boş gelir. Kullandığın ağırlığı yaz, sonraki haftalarda uygulama kendisi hesaplar.</li>
@@ -698,7 +722,7 @@ function renderHistory() {
   <section class="card">
     <h1>Geçmiş</h1>
     <label class="field"><span>Hareket</span>
-      <select data-action="history-ex">${[...names].map(([id, nm]) => `<option value="${id}" ${id === historyEx ? 'selected' : ''}>${esc(nm)}</option>`).join('')}</select></label>
+      <select data-action="history-ex">${[...names].map(([id, nm]) => `<option value="${esc(id)}" ${id === historyEx ? 'selected' : ''}>${esc(nm)}</option>`).join('')}</select></label>
     ${renderChart('lift', pts, [{ key: 'weight', label: 'Çalışma ağırlığı', cls: 's1' }, { key: 'e1rm', label: 'e1RM', cls: 's2' }], 'Grafik için en az 2 antrenman gerekli.')}
     ${pts.length ? `<details><summary>Tablo</summary><table class="tbl"><tr><th>Tarih</th><th>Ağırlık</th><th>e1RM</th></tr>
       ${[...pts].reverse().map((p) => `<tr><td>${esc(p.title)}</td><td class="num">${fmtKg(p.weight)}</td><td class="num">${fmtKg(p.e1rm)}</td></tr>`).join('')}</table></details>` : ''}
@@ -707,7 +731,7 @@ function renderHistory() {
     <h2>Vücut ağırlığı</h2>
     ${renderChart('bw', bwPts, [{ key: 'kg', label: 'Tartı', cls: 's1' }, { key: 'avg', label: '7 günlük ortalama', cls: 's2', dots: false }], 'Grafik için en az 2 gün tartı gerekli (ana sayfadan girilir).')}
     ${bwPts.length ? `<details><summary>Tablo</summary><table class="tbl"><tr><th>Tarih</th><th>Tartı</th><th>7 gün ort.</th><th></th></tr>
-      ${[...bwPts].reverse().map((p) => `<tr><td>${esc(p.title)}</td><td class="num">${fmtKg(p.kg)}</td><td class="num">${fmtKg(p.avg)}</td><td><button class="linkbtn inline" data-action="bw-del" data-date="${p.date}" aria-label="${esc(p.title)} kaydını sil">sil</button></td></tr>`).join('')}</table></details>` : ''}
+      ${[...bwPts].reverse().map((p) => `<tr><td>${esc(p.title)}</td><td class="num">${fmtKg(p.kg)}</td><td class="num">${fmtKg(p.avg)}</td><td><button class="linkbtn inline" data-action="bw-del" data-date="${esc(p.date)}" aria-label="${esc(p.title)} kaydını sil">sil</button></td></tr>`).join('')}</table></details>` : ''}
   </section>
   <section class="card">
     <h2>Antrenmanlar (${sessions.length})</h2>
@@ -730,15 +754,18 @@ function renderHistory() {
 function renderGapCard() {
   const last = data.sessions[data.sessions.length - 1];
   if (!last || data.draft) return '';
-  const days = daysBetween(last.date);
+  const sinceAny = daysBetween(last.date);
+  // Bugünkü hareketlerin en uzun arası (gün atlandıysa bazı hareketler daha uzun süredir yapılmamış olabilir)
+  const gaps = currentDay().exercises.map((ex) => lastPerformance(ex.id)).filter(Boolean).map((x) => daysBetween(x.date));
+  const days = Math.max(sinceAny, ...gaps);
   if (days < 18) return '';
   const restart = days >= 32;
   return `
   <section class="card warn" role="status">
-    <h2>${days} gündür antrenman yok</h2>
-    <p class="small">Sorun değil. Ağırlıklar otomatik ayarlandı: ${restart ? 'her hareket geçen seferkinin %10 altından başlayacak.' : 'her hareket geçen seferkinin %5 altından başlayacak.'}
+    <h2>${sinceAny >= 18 ? `${sinceAny} gündür antrenman yok` : `Bugünkü bazı hareketler ${days} gündür yapılmadı`}</h2>
+    <p class="small">Sorun değil. Ağırlıklar otomatik ayarlandı: uzun süredir yapılmayan hareketler geçen seferkinin ${restart ? '%10' : '%5'} altından başlar (her hareketin "Neden bu ağırlık?" kısmında yazar).
     ${restart ? ' Uzun aradan sonra döngüyü 1. haftadan başlatman daha iyi olur.' : ''}</p>
-    ${restart && data.position.week !== 1 ? '<button class="btn" data-action="jump" data-week="1">Döngüyü 1. haftadan başlat</button>' : ''}
+    ${restart && data.position.week !== 1 ? '<button class="btn" data-action="restart-cycle">Döngüyü 1. haftadan başlat</button>' : ''}
   </section>`;
 }
 
@@ -747,7 +774,8 @@ function renderBodyweightCard() {
   const last = xs[xs.length - 1];
   const todays = xs.find((e) => e.date === today());
   const avg = last ? bw.avgWindow(xs, last.date) : null;
-  const ch = bw.weeklyChange(xs);
+  // Son tartı 10 günden eskiyse haftalık değişim artık geçerli değil
+  const ch = last && daysBetween(`${last.date}T12:00:00`) <= 10 ? bw.weeklyChange(xs) : null;
   const as = bw.assessChange(ch);
   return `
   <section class="card bw-card">
@@ -808,7 +836,7 @@ function swapExercise(ei, name) {
     const list = (S().alternatives[orig.id] ||= []);
     if (!list.includes(name)) { list.unshift(name); list.splice(6); mark('settings'); }
   }
-  const plan = planDouble(def, data.exState[def.id], d.pos.week);
+  const plan = planFor(def, d.pos.week);
   e.def = def;
   e.reason = plan.reason || '';
   e.prescription = prescription(def, plan);
@@ -857,11 +885,13 @@ function undoLast() {
 // Ekran açık kalsın (antrenman sırasında)
 // ---------------------------------------------------------------------------
 let wakeLock = null;
+let wakePending = false;
 async function updateWakeLock() {
-  const want = view === 'workout' && !!data.draft && document.visibilityState === 'visible';
+  const want = view === 'workout' && !!data?.draft && document.visibilityState === 'visible';
   try {
-    if (want && !wakeLock && 'wakeLock' in navigator) {
-      wakeLock = await navigator.wakeLock.request('screen');
+    if (want && !wakeLock && !wakePending && 'wakeLock' in navigator) {
+      wakePending = true;
+      try { wakeLock = await navigator.wakeLock.request('screen'); } finally { wakePending = false; }
       wakeLock.addEventListener('release', () => { wakeLock = null; });
     } else if (!want && wakeLock) {
       await wakeLock.release();
@@ -982,7 +1012,7 @@ function saveSettings(form) {
   });
   let progressChanged = false;
   if (changed.length) {
-    const recal = confirm('Başlangıç ağırlığı değişti. Ana hareketlerin ağırlıkları bununla yeniden hesaplansın mı?\n(İptal: değer kaydedilir ama mevcut ağırlıklara dokunulmaz.)');
+    const recal = confirm('Başlangıç ağırlığı değişti. Değişen hareketlerin ağırlıkları bu değerden yeniden hesaplansın mı?\n(Tamam: antrenmanlardan gelen tahmin bu değerle değiştirilir — düşürmek için de kullanılabilir.\nİptal: değer kaydedilir ama mevcut ağırlıklara dokunulmaz.)');
     s.fiveRmRir = newRir;
     for (const l of changed) {
       const v = num(f.get(`five_${l}`));
@@ -1246,11 +1276,11 @@ function renderLockCard() {
   if (store.isLocked()) {
     return `
   <section class="card stack" id="lock">
-    <h2>🔒 Şifre kilidi: açık</h2>
+    <h2>🔒 Verilerin şifreli</h2>
     <p class="muted small">Veriler bu cihazda ve GitHub'da şifreli. Uygulama her açılışta şifre sorar.</p>
     <form data-form="lock-change" class="stack">
-      <input type="password" name="pw1" autocomplete="new-password" placeholder="Yeni şifre" aria-label="Yeni şifre">
-      <input type="password" name="pw2" autocomplete="new-password" placeholder="Yeni şifre (tekrar)" aria-label="Yeni şifre tekrar">
+      <input type="password" name="pw1" autocomplete="new-password" placeholder="Yeni şifre" aria-label="Yeni şifre" class="lock-input">
+      <input type="password" name="pw2" autocomplete="new-password" placeholder="Yeni şifre (tekrar)" aria-label="Yeni şifre tekrar" class="lock-input">
       <button class="btn" type="submit">Şifreyi değiştir</button>
     </form>
     <button class="btn" data-action="lock-now">Şimdi kilitle</button>
@@ -1330,7 +1360,7 @@ function startTimer(sec) {
     const abs = Math.abs(left);
     bar.querySelector('.t').textContent = `${left < 0 ? '+' : ''}${Math.floor(abs / 60)}:${String(abs % 60).padStart(2, '0')}`;
     bar.classList.toggle('over', left <= 0);
-    if (left === 0 && !timer.beeped) { timer.beeped = true; beep(); }
+    if (left <= 0 && !timer.beeped) { timer.beeped = true; beep(); }
   };
   tick();
   timer.iv = setInterval(tick, 250);
@@ -1340,10 +1370,19 @@ function stopTimer() {
   timer = null;
   document.getElementById('timer').hidden = true;
 }
+let audioCtx = null;
+/** iOS sesi yalnızca kullanıcı dokunuşundan sonra açar: set kaydedilirken bağlamı hazırla. */
+function unlockAudio() {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  } catch { audioCtx = null; }
+}
 function beep() {
   try { navigator.vibrate?.([200, 100, 200]); } catch { /* yoksay */ }
   try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const ctx = audioCtx;
+    if (!ctx) return;
     const o = ctx.createOscillator(); const g = ctx.createGain();
     o.frequency.value = 880; g.gain.value = 0.15; o.connect(g); g.connect(ctx.destination);
     o.start(); o.stop(ctx.currentTime + 0.35);
@@ -1388,6 +1427,38 @@ function rerenderExercise(ei) {
 }
 
 /** Set kaydedilince: hareket bittiyse sıradaki harekete geç. */
+/** Aktif setin kutularındaki değeri modele al (dokunuş "change" olayından önce gelirse de kaybolmasın). */
+function readInputs(row, s) {
+  const wi = row?.querySelector('input.w');
+  const ri = row?.querySelector('input.r');
+  if (wi && wi.value !== '' && num(wi.value) != null && num(wi.value) !== s.weight) { s.weight = num(wi.value); s.manual = s.kind !== 'top'; }
+  if (ri && ri.value !== '' && num(ri.value) != null) s.reps = Math.round(num(ri.value));
+}
+
+/** Aktif seti yeniden çizmeden (yazılan/odak korunur) diğer setlerin özet satırlarını ve ilerlemeyi güncelle. */
+function refreshMinis(ei) {
+  const e = data.draft.exercises[ei];
+  const sec = document.getElementById(`ex-${ei}`);
+  if (!sec) return;
+  const names = setNames(e);
+  sec.querySelectorAll('.set-mini').forEach((el) => {
+    const si = +el.dataset.si;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = renderSetMini(e.sets[si], ei, si, names[si]);
+    el.replaceWith(tmp.firstElementChild);
+  });
+}
+
+/** Kaydedilen setin ağırlığını, sonraki (elle değiştirilmemiş) aynı tür setlere taşı. */
+function carryWeight(e, si) {
+  const s = e.sets[si];
+  if (s.weight == null || s.kind === 'top') return;
+  for (let j = si + 1; j < e.sets.length; j++) {
+    const x = e.sets[j];
+    if (!x.done && !x.manual && x.kind === s.kind) x.weight = s.weight;
+  }
+}
+
 function afterSave(ei) {
   const d = data.draft;
   const e = d.exercises[ei];
@@ -1401,6 +1472,8 @@ function afterSave(ei) {
     return;
   }
   rerenderExercise(ei);
+  // Yeni açılan seti, dinlenme sayacının altında kalmayacak şekilde görünür yap
+  requestAnimationFrame(() => document.querySelector('.set.active')?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
 }
 
 app.addEventListener('click', (ev) => {
@@ -1457,8 +1530,15 @@ app.addEventListener('click', (ev) => {
     case 'jump': {
       if (data.draft) { toast('Önce devam eden antrenmanı bitir veya iptal et'); return; }
       const w = +btn.dataset.week;
-      if (!confirm(`Hafta ${w}'e geçilsin mi? Ana hareket ağırlıkları e1RM üzerinden yeniden hesaplanır.`)) return;
+      if (!confirm(`Hafta ${w}'e geçilsin mi?${data.position.day > 0 ? ' Bu haftanın kalan günleri atlanır.' : ''} Ana hareket ağırlıkları e1RM üzerinden yeniden hesaplanır.`)) return;
       data.position = { ...data.position, week: w, day: 0 };
+      clearMainPlans();
+      mark('progress'); persist(); render(); autoSync(); return;
+    }
+    case 'restart-cycle': {
+      if (data.draft) { toast('Önce devam eden antrenmanı bitir veya iptal et'); return; }
+      if (!confirm('Yeni döngü 1. haftadan başlasın mı? Ana hareket ağırlıkları e1RM üzerinden yeniden hesaplanır.')) return;
+      data.position = { cycle: data.position.cycle + 1, week: 1, day: 0 };
       clearMainPlans();
       mark('progress'); persist(); render(); autoSync(); return;
     }
@@ -1506,8 +1586,9 @@ app.addEventListener('click', (ev) => {
     }
   }
   if (!data.draft) return;
-  const { e, s, ei } = draftSet(btn);
+  const { e, s, ei, si } = draftSet(btn);
   if (!s) return;
+  readInputs(btn.closest('.set'), s);
   if (a === 'w') {
     s.weight = Math.max(0, round2((s.weight || 0) + Number(btn.dataset.d)));
     if (s.kind === 'top') syncBackoffs(e); else s.manual = true;
@@ -1515,10 +1596,12 @@ app.addEventListener('click', (ev) => {
     s.reps = Math.max(0, (s.reps || 0) + Number(btn.dataset.d));
   } else if (a === 'rpe' || (a === 'done' && !s.done)) {
     if (s.weight == null || !(s.reps > 0)) { toast('Önce ağırlık ve tekrar gir'); return; }
+    if (a === 'done' && s.kind === 'top' && !confirm('Top sette RPE girmezsen bu hareketin gelecek haftası hesaplanamaz (ağırlık aynı kalır). Yine de kaydedilsin mi?')) return;
     s.rpe = a === 'rpe' ? Number(btn.dataset.v) : null;
     const wasDone = s.done;
     s.done = true;
-    if (s.kind === 'top') syncBackoffs(e);
+    unlockAudio();
+    if (s.kind === 'top') syncBackoffs(e); else carryWeight(e, si);
     e.openSi = null;
     if (!wasDone) startTimer(restFor(e.def));
     return afterSave(ei);
@@ -1550,11 +1633,13 @@ app.addEventListener('change', (ev) => {
       s.reps = r != null ? Math.round(r) : null;
     }
     persist();
-    rerenderExercise(ei);
+    refreshMinis(ei);
   } else if (t.dataset.action === 'history-ex') {
     historyEx = t.value; render();
   } else if (t.dataset.action === 'import' && t.files[0]) {
-    t.files[0].text().then(async (txt) => {
+    const file = t.files[0];
+    t.value = '';
+    file.text().then(async (txt) => {
       try {
         const d = await store.parseBackup(txt, askPassword);
         if (!confirm(`Yedekte ${d.sessions.length} antrenman var. Mevcut veriler bununla değiştirilsin mi?`)) return;

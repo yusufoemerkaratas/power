@@ -59,6 +59,8 @@ Blok değiştiğinde (H3, H5, yeni döngü, elle hafta atlama) ağırlık son to
 ≤ 10 gün → normal · 11–17 gün → artış yok (geçen seferki ağırlık) · 18–31 gün → %5 altı · 32+ gün → %10 altı ve döngüyü baştan başlatma önerisi.
 Dayanak: 2–3 haftaya kadar kuvvet büyük ölçüde korunur (Mujika & Padilla 2000; McMaster ve ark. 2013); kalori açığı nedeniyle eşikler temkinli. Düzeltme yalnızca aşağı yönlü.
 
+Ağırlık adımı büyük olan yardımcılarda (ör. 8 kg dumbbell'de −%10 = −%25) ara sonrası ağırlık düşürülmez, tekrar alt sınıra iner.
+
 **Takvim ve tahmin:** Program sekmesinde önümüzdeki 9 haftanın tarihleri ve "her hafta hedef RPE tutulursa" varsayımıyla tahmini top set'ler.
 **e1RM rekoru:** Ana harekette önceki en iyi e1RM'den ≥ 0,5 kg yüksekse antrenman sonunda gösterilir. Gerçek 1RM denemesi programda yok (bilerek).
 
@@ -100,8 +102,11 @@ AES-GCM 256 ile şifrelenir; anahtar şifreden PBKDF2-SHA256 (310.000 tur) ile t
 Şifre hiçbir yere yazılmaz, unutulursa veri kurtarılamaz. Şifreli veriyi yükleyen cihazda kilit otomatik açılır (şifresiz yazılmasın diye).
 
 ## Birden fazla cihaz
-GitHub bağlıysa uygulama açılışta ve her kayıtta önce uzaktakini çeker, birleştirir, sonra yazar (`js/logic/merge.js`):
-antrenmanlar ve tartılar iki taraftan birleşir, ilerleme durumu en son antrenmanı içeren taraftan alınır.
+GitHub bağlıysa uygulama açılışta, her kayıtta ve uygulamaya dönüldüğünde önce uzaktakini çeker, birleştirir, sonra yazar (`js/logic/merge.js`):
+antrenmanlar id'ye göre birleşir; geri alınan antrenman ve silinen tartı için silme işareti tutulur (geri gelmez);
+tartılar kayıt zamanına göre, ayarlar / program / ilerleme kendi zaman damgalarına göre seçilir (monoton damga, cihaz saati farkından etkilenmez).
+Yazma, çekilen sürümün kimliğiyle (sha) yapılır; arada başka cihaz yazdıysa yeniden çekilip birleştirilir.
+Şifre değişince GitHub kopyası hemen yeni şifreyle yazılır; diğer cihaz yeni şifreyi bir kez sorar ve benimser.
 
 ## Veri güvenliği
 Veriler yalnızca o tarayıcıda durur. Tarayıcı verisini silmek veya başka telefona geçmek her şeyi siler:
