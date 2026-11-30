@@ -176,38 +176,47 @@ const legPress = { id: 'leg_press', type: 'double', sets: 3, repMin: 8, repMax: 
 const lateral = { id: 'lateral', type: 'double', sets: 4, repMin: 12, repMax: 20, rpe: [8, 9], equipment: 'dumbbell' };
 const pause = { id: 'pause_squat', type: 'double', sets: 3, repMin: 5, repMax: 5, rpe: [7, 7], equipment: 'barbell' };
 const wrist = { id: 'wrist', type: 'light', sets: 2, repMin: 15, repMax: 15, equipment: 'dumbbell' };
-const sets = (w, repsArr, lastRpe) => repsArr.map((r, i) => ({ weight: w, reps: r, rpe: i === repsArr.length - 1 ? lastRpe : 8 }));
+// İlk sete verilen RPE; sonraki setler yorgunlukla +1 RPE (gerçekçi)
+const sets = (w, repsArr, firstRpe) => repsArr.map((r, i) => ({ weight: w, reps: r, rpe: firstRpe == null ? null : Math.min(10, firstRpe + i) }));
 
-test('Çift ilerleme: üst sınır @ RPE ≤ 8 → artış, hedef alt sınır', () => {
+test('Çift ilerleme: ilk set üst sınır @ RPE ≤ 8 → artış (son setlerin yorgunluğu cezalandırılmaz)', () => {
   const r = progressDouble(legPress, null, 3, sets(100, [12, 12, 12], 8), 5, S);
   assert.equal(r.state.weight, 105);
   assert.equal(r.state.targetReps, 8);
 });
 
-test('Çift ilerleme: üst sınır ama RPE 9 → aynı', () => {
-  const r = progressDouble(legPress, null, 3, sets(100, [12, 12, 12], 9), 5, S);
-  assert.equal(r.state.weight, 100);
-  assert.equal(r.state.targetReps, 12);
-});
-
-test('Çift ilerleme: tüm setler üst sınırda değil → aynı ağırlık, +1 tekrar', () => {
-  const r = progressDouble(legPress, null, 3, sets(100, [12, 11, 10], 8), 5, S);
+test('Çift ilerleme: ilk set üst sınır @ RPE 9 → artış; @ RPE 10 → aynı, hedef bir tekrar az', () => {
+  assert.equal(progressDouble(legPress, null, 3, sets(100, [12, 11, 10], 9), 5, S).state.weight, 105);
+  const r = progressDouble(legPress, null, 3, sets(100, [12, 11, 10], 10), 5, S);
   assert.equal(r.state.weight, 100);
   assert.equal(r.state.targetReps, 11);
 });
 
+test('Çift ilerleme: ilk set üst sınırda değil → aynı ağırlık, ilk set + 1 tekrar', () => {
+  const r = progressDouble(legPress, null, 3, sets(100, [10, 10, 9], 8), 5, S);
+  assert.equal(r.state.weight, 100);
+  assert.equal(r.state.targetReps, 11);
+  // Kapasite formülü: kolay → +2, hedefte → +1, zor → aynı/az
+  assert.equal(progressDouble(legPress, null, 3, sets(100, [9, 9, 9], 6), 5, S).state.targetReps, 11);
+  assert.equal(progressDouble(legPress, null, 3, sets(100, [8, 8, 8], 7), 5, S).state.targetReps, 10);
+  assert.equal(progressDouble(legPress, null, 3, sets(100, [10, 9, 9], 9), 5, S).state.targetReps, 9);
+  assert.equal(progressDouble(legPress, null, 3, sets(100, [10, 9, 8], 10), 5, S).state.targetReps, 8); // tükeniş → RPE 8 için 2 tekrar az
+  // Sonraki set aralığın altına çöktüyse artış yok
+  assert.equal(progressDouble(legPress, null, 3, sets(100, [12, 9, 7], 8), 5, S).state.weight, 100);
+});
+
 test('Çift ilerleme: aralığın altı → bir adım azalt', () => {
-  const r = progressDouble(legPress, null, 3, sets(100, [9, 8, 6], 10), 5, S);
+  const r = progressDouble(legPress, null, 3, sets(100, [7, 6, 5], 10), 5, S);
   assert.equal(r.state.weight, 95);
 });
 
-test('Çift ilerleme: RPE 8–9 hareketinde eşik 9', () => {
-  const r = progressDouble(lateral, null, 3, sets(10, [20, 20, 20, 20], 9), 2, S);
-  assert.equal(r.state.weight, 12);
+test('Çift ilerleme: RPE 8–9 hareketinde üst sınır eşiği 9,5', () => {
+  assert.equal(progressDouble(lateral, null, 3, sets(10, [20, 19, 18, 17], 9), 2, S).state.weight, 12);
+  assert.equal(progressDouble(lateral, null, 3, sets(10, [20, 19, 18, 17], 10), 2, S).state.weight, 10);
 });
 
 test('Çift ilerleme: RPE girilmediyse artış yok', () => {
-  const r = progressDouble(legPress, null, 3, [{ weight: 100, reps: 12, rpe: null }], 5, S);
+  const r = progressDouble(legPress, null, 3, sets(100, [12, 12, 12], null), 5, S);
   assert.equal(r.state.weight, 100);
 });
 
@@ -230,7 +239,8 @@ test('Hafif hareket (bilek açma) ilerlemez; deload haftası değiştirmez', () 
   assert.deepEqual(progressDouble(legPress, st, 9, sets(100, [12, 12, 12], 6), 5, S).state, st);
   assert.equal(planDouble(legPress, st, 9).sets.length, 2);
   assert.equal(planDouble(lateral, st, 9).sets.length, 2);
-  assert.equal(planDouble(legPress, st, 3).sets[0].reps, 10);
+  assert.deepEqual(planDouble(legPress, st, 3).sets.map((x) => x.reps), [10, 9, 8]); // yorgunlukla birer az
+  assert.deepEqual(planDouble({ ...legPress, repMin: 5, repMax: 5 }, st, 3).sets.map((x) => x.reps), [10, 10, 10]);
 });
 
 test('Adım seçimi: hareket ayarı > tanım > ekipman', () => {

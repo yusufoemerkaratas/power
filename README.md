@@ -51,7 +51,7 @@ Blok değiştiğinde (H3, H5, yeni döngü, elle hafta atlama) ağırlık son to
 
 **Geri setler:** sabit % yerine RPE tablosundan: A1 5 @ RPE 6, A2 5 @ RPE 6,5, B 4 @ RPE 6,5 (setler arası yorgunlukla son set bloğun sınırına oturur). Top set yapılıp RPE girilince geri setler o günün gerçek e1RM'inden yeniden hesaplanır (kötü günde hafifler, iyi günde ağırlaşır; top set'i geçmez). Son geri set RPE ≥ 9 gelirse gelecek hafta ek %5 hafif. Not: belgedeki sabit %10 düşüş, top set RPE 7–8 olduğu için geri setleri RPE 4–5'e düşürüyordu (simülasyonla ölçüldü).
 
-**Çift ilerleme (yardımcılar):** karar son sete göre. Tüm setler aralığın üst sınırında ve son set RPE ≤ hedefin üst ucu (çoğunda 8, "8–9" olanlarda 9) → ağırlık + adım, hedef alt sınır. Son set aralığın altındaysa bir adım azalt. Aksi halde aynı ağırlık, +1 tekrar. RPE girilmediyse artış yok.
+**Çift ilerleme (yardımcılar):** karar İLK sete göre (dinç set). İlk set üst sınıra en az 1 tekrar yedekle (RPE ≤ 9; "8–9" hedeflerde ≤ 9,5) ulaştı ve hiçbir set alt sınırın altına düşmediyse ağırlık + adım, hedef alt sınır. İlk set alt sınırın altındaysa bir adım azalt. Aksi halde tekrar hedefi ilk setin kapasitesinden (tekrar + kalan tekrar − hedef RIR, hedefteyse +1, en fazla +2). Sonraki setlerin önerilen tekrarı yorgunlukla birer azalır. Not: "son set üst sınırda ve RPE ≤ 8" kuralı yorgunluk yüzünden hareketleri aylarca kilitliyordu (simülasyonla ölçüldü).
 **Sabit tekrarlı (duraklamalı squat 3 × 5):** tüm setler tamam ve son set RPE ≤ hedef → artır; hedefin üstü → aynı; tükeniş → bir adım azalt (ana hareketlerle tutarlı).
 **Hafif hafta:** tüm hareketlerde set sayısı yarıya, yardımcılarda ağırlık aynı, ilerleme hesaplanmaz.
 
