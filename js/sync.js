@@ -136,3 +136,25 @@ export async function pushData(cfg, payload, sha) {
     return { ok: false, message: e.message || 'İnternet yok; sonra tekrar denenecek.' };
   }
 }
+
+/**
+ * Verilen depoya bir dosya yazar (varsa üstüne). Site deposuna şifreli giriş dosyası (vault.json)
+ * koymak için. Dönen: { ok, status, message }
+ */
+export async function putRepoFile(token, owner, repo, path, text, message) {
+  const cfg = { token, owner, repo, path };
+  try {
+    let sha = null;
+    const cur = await gh(cfg, filePath(cfg));
+    if (cur.ok) sha = (await cur.json()).sha;
+    else if (cur.status !== 404) return { ok: false, status: cur.status, message: explain(cur.status, cur) };
+    const res = await gh(cfg, filePath(cfg), {
+      method: 'PUT',
+      body: JSON.stringify({ message, content: toBase64(text), ...(sha ? { sha } : {}) }),
+    });
+    if (res.ok) return { ok: true, status: res.status };
+    return { ok: false, status: res.status, message: explain(res.status, res) };
+  } catch (e) {
+    return { ok: false, status: 0, message: e.message };
+  }
+}

@@ -103,6 +103,13 @@ Yeni telefonda aynı depo + token girilip **GitHub'dan geri yükle** denir. Toke
 AES-GCM 256 ile şifrelenir; anahtar şifreden PBKDF2-SHA256 (310.000 tur) ile türetilir (`js/crypto.js`, tarayıcının Web Crypto API'si).
 Şifre hiçbir yere yazılmaz, unutulursa veri kurtarılamaz. Şifreli veriyi yükleyen cihazda kilit otomatik açılır (şifresiz yazılmasın diye).
 
+## Her cihazda sadece şifreyle açılış
+Ayarlar → GitHub → **"Diğer cihazlarda sadece şifreyle açılsın"**: GitHub bağlantısı (token dahil) şifreyle
+şifrelenip (PBKDF2-SHA256 310.000 tur + AES-GCM) site deposuna `vault.json` olarak yazılır. Veri olmayan bir cihazda
+site açılınca yalnızca şifre sorulur; şifre token'ı çözer, veriler GitHub'dan çekilir. Token düz metin olarak hiçbir
+yerde yayınlanmaz. Şifre en az 8 karakter olmalı. Şifre değişince `vault.json` otomatik yenilenir.
+Token'ın site deposuna da (Contents: Read and write) erişimi olmalı; yoksa uygulama dosyayı indirir, elle yüklenir.
+
 ## Birden fazla cihaz
 GitHub bağlıysa uygulama açılışta, her kayıtta ve uygulamaya dönüldüğünde önce uzaktakini çeker, birleştirir, sonra yazar (`js/logic/merge.js`):
 antrenmanlar id'ye göre birleşir; geri alınan antrenman ve silinen tartı için silme işareti tutulur (geri gelmez);

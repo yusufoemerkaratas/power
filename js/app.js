@@ -8,6 +8,7 @@ import { fmtKg, round2 } from './logic/rounding.js';
 import { validateProgram, uniqueExercises } from './logic/program.js';
 import * as store from './storage.js';
 import * as sync from './sync.js';
+import { deriveKey, encryptJSON, decryptJSON, randomSalt } from './crypto.js';
 import * as bw from './logic/bodyweight.js';
 import { mergeData, sameContent, stamp } from './logic/merge.js';
 import { daysBetween, gapAdjust, upcomingWeeks, projectMain, isNewRecord } from './logic/schedule.js';
@@ -18,6 +19,7 @@ const LIFT_NAMES = { squat: 'Squat', bench: 'Bench press', deadlift: 'Deadlift' 
 let data = store.load(); // şifre kilidi varsa null: önce kilit ekranı
 let defaultProgram = null;
 let view = data ? 'create' : 'lock';
+let siteVault = null; // sitedeki şifreli giriş bilgisi (vault.json): yeni cihazda sadece şifreyle açılış
 let lastSummary = null;
 let historyEx = 'squat';
 const app = document.getElementById('app');
@@ -174,8 +176,8 @@ function render() {
   document.querySelectorAll('.tabbar button').forEach((b) => {
     b.classList.toggle('active', b.dataset.view === view || (view === 'workout' && b.dataset.view === 'home') || (view === 'summary' && b.dataset.view === 'home'));
   });
-  document.body.classList.toggle('locked', view === 'lock' || view === 'create');
-  const fn = { lock: renderLock, create: renderCreate, home: renderHome, program: renderProgram, workout: renderWorkout, summary: renderSummary, history: renderHistory, settings: renderSettings }[view] || renderHome;
+  document.body.classList.toggle('locked', view === 'lock' || view === 'create' || view === 'remote');
+  const fn = { lock: renderLock, remote: renderRemoteLock, create: renderCreate, home: renderHome, program: renderProgram, workout: renderWorkout, summary: renderSummary, history: renderHistory, settings: renderSettings }[view] || renderHome;
   app.innerHTML = fn();
   if (view === 'history') bindCharts();
   updateWakeLock();
@@ -1093,6 +1095,7 @@ function renderSyncCard() {
   <section class="card stack" id="sync">
     <h2>GitHub ile otomatik yedek</h2>
     <p class="small">Bağlı: <b>${esc(c.owner)}/${esc(c.repo)}</b><br><span class="muted">Son kayıt: ${esc(last)}${c.pending ? ' · <b class="warn-text">bekleyen kayıt var</b>' : ''}</span></p>
+    ${c.vaultPublished ? '<p class="small">✓ Diğer cihazlarda sadece şifreyle açılıyor.</p>' : '<button class="btn primary" data-action="publish-vault">Diğer cihazlarda sadece şifreyle açılsın</button>'}
     <button class="btn" data-action="sync-push">Şimdi GitHub'a kaydet</button>
     <button class="btn" data-action="sync-pull">GitHub'dan geri yükle</button>
     <button class="btn ghost" data-action="sync-off">Bağlantıyı kaldır</button>
@@ -1221,6 +1224,86 @@ function renderLock() {
   </section>`;
 }
 
+/** Bu cihazda veri yok ama sitede şifreli giriş bilgisi var: sadece şifre sor. */
+function renderRemoteLock() {
+  return `
+  <section class="card lock">
+    <p class="lock-ico" aria-hidden="true">🔒</p>
+    <h1>Powerbuilding</h1>
+    <p class="muted">Şifreni gir.</p>
+    <form data-form="remote-unlock" class="stack">
+      <input type="password" name="pw" autocomplete="current-password" placeholder="Şifre" aria-label="Şifre" class="lock-input">
+      <button class="btn primary big" type="submit">Aç</button>
+    </form>
+    <details class="small muted"><summary>Yeni kurulum yap</summary>
+      <p>Sıfırdan başlamak istiyorsan (yeni şifre, yeni veri):</p>
+      <button class="btn small" data-action="go" data-view="create">Yeni kurulum</button>
+    </details>
+  </section>`;
+}
+
+/** Şifreyle sitedeki giriş bilgisini çöz, GitHub'dan verileri çek, bu cihazda aç. */
+async function remoteUnlock(pw) {
+  if (!pw) return;
+  let cfg;
+  try {
+    toast('Açılıyor…');
+    cfg = await decryptJSON(siteVault, { password: pw });
+  } catch { alert('Şifre yanlış.'); return; }
+  try {
+    const file = await sync.pullFile(cfg);
+    data = file?.text ? store.migrate((await store.unwrap(JSON.parse(file.text), async () => pw)).data) : store.defaultData();
+  } catch (e) {
+    alert(`Veriler GitHub'dan alınamadı: ${e.message || e}\\nİnternet bağlantını kontrol et.`);
+    return;
+  }
+  sync.useMemory({ ...cfg, lastSync: new Date().toISOString(), vaultPublished: true }, () => persist(false));
+  await store.enableLock(pw, data);
+  view = 'home';
+  render();
+  afterReady();
+}
+
+/** Site deposu (GitHub Pages adresinden): kullanici.github.io/depo */
+function siteRepo(cfg) {
+  const host = location.hostname;
+  const owner = host.endsWith('.github.io') ? host.split('.')[0] : cfg.owner;
+  const repo = location.pathname.split('/').filter(Boolean)[0] || 'power';
+  return { owner, repo: host.endsWith('.github.io') ? repo : 'power' };
+}
+
+/**
+ * GitHub bağlantısını (token dahil) şu anki şifreyle şifreleyip site deposuna vault.json olarak koy.
+ * Böylece hangi cihazda açılırsa açılsın sadece şifre yeter.
+ */
+async function publishVault(silent = false) {
+  const c = sync.loadSyncConfig();
+  const pw = store.lockInfo()?.password;
+  if (!c || !pw) return;
+  if (pw.length < 8) {
+    alert('Bu özellik için şifren en az 8 karakter olmalı (şifreli anahtar sitede herkese açık duracak). Önce Ayarlar → Şifre kilidi bölümünden şifreni değiştir.');
+    return;
+  }
+  const salt = randomSalt();
+  const env = await encryptJSON({ owner: c.owner, repo: c.repo, path: c.path, token: c.token }, await deriveKey(pw, salt), salt);
+  const text = JSON.stringify(env, null, 2);
+  const { owner, repo } = siteRepo(c);
+  const r = await sync.putRepoFile(c.token, owner, repo, 'vault.json', text, 'Şifreli giriş bilgisi (vault.json)');
+  if (r.ok) {
+    sync.saveSyncConfig({ ...sync.loadSyncConfig(), vaultPublished: true });
+    persist(false);
+    if (view === 'settings') { const card = document.getElementById('sync'); if (card) card.outerHTML = renderSyncCard(); }
+    if (!silent) alert('Tamam. 1–2 dakika sonra hangi cihazda açarsan aç sadece şifre sorulacak.');
+    return;
+  }
+  // Token'ın site deposuna yazma izni yoksa: dosyayı indir, elle yükleme talimatı ver
+  const blob = new Blob([text], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = 'vault.json'; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  alert(`Token'ın "${repo}" deposuna yazma izni yok (${r.message || r.status}).\\n\\nİki yoldan biri:\\n1) GitHub → Settings → Developer settings → Fine-grained tokens → powerbuilding → Repository access'e "${repo}" deposunu da ekle (Contents: Read and write) ve bu butona tekrar bas.\\n\\n2) Ya da az önce inen vault.json dosyasını github.com/${owner}/${repo} → Add file → Upload files ile yükle.`);
+}
+
 function renderCreate() {
   const hasOld = data && (data.sessions.length || hasStart());
   return `
@@ -1331,6 +1414,7 @@ async function setPassword(form, mode) {
   render();
   // GitHub'daki kopya eski şifreyle: bellekteki eski şifreyle açılıp yeni şifreyle yeniden yazılır
   if (sync.loadSyncConfig()) {
+    if (sync.loadSyncConfig()?.vaultPublished) await publishVault(true);
     await syncNow(true);
     toast(sync.loadSyncConfig()?.pending ? 'Şifre değişti ama GitHub güncellenemedi; internet gelince tekrar denenecek. Uygulamayı kapatma.' : 'Şifre değişti; GitHub yedeği yeni şifreyle güncellendi. Diğer cihaz bir kez yeni şifreyi soracak.');
   }
@@ -1531,6 +1615,7 @@ app.addEventListener('click', (ev) => {
       return;
     }
     case 'sync-connect': syncConnect(); return;
+    case 'publish-vault': publishVault(); return;
     case 'sync-push': autoSync(true); return;
     case 'sync-pull': syncPull(); return;
     case 'sync-off':
@@ -1687,6 +1772,8 @@ app.addEventListener('submit', (ev) => {
     createPassword(form);
   } else if (form.dataset.form === 'restore') {
     restoreFromGitHub(form);
+  } else if (form.dataset.form === 'remote-unlock') {
+    remoteUnlock(String(new FormData(form).get('pw') || ''));
   } else if (form.dataset.form === 'unlock') {
     unlockWith(String(new FormData(form).get('pw') || ''));
   } else if (form.dataset.form === 'lock-on') {
@@ -1741,8 +1828,14 @@ async function init() {
     app.innerHTML = '<section class="card warn"><h2>program.json yüklenemedi</h2><p>İnternet bağlantısını kontrol et ve sayfayı yenile.</p></section>';
     return;
   }
+  if (view === 'create' && !(data.sessions.length || data.bodyweight.length || hasStart())) {
+    try {
+      const r = await fetch('vault.json', { cache: 'no-store' });
+      if (r.ok) { siteVault = await r.json(); if (siteVault?.enc) view = 'remote'; }
+    } catch { /* çevrimdışı veya yok: normal kurulum */ }
+  }
   render();
-  if (view === 'lock' || view === 'create') app.querySelector('.lock-input')?.focus();
+  if (view === 'lock' || view === 'create' || view === 'remote') app.querySelector('.lock-input')?.focus();
   else afterReady();
   try { navigator.storage?.persist?.(); } catch { /* yoksay */ }
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
