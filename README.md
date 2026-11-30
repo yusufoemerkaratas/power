@@ -87,6 +87,15 @@ Ayarlar → **GitHub ile otomatik yedek**: özel (private) bir depo ve yalnızca
 Her antrenman bitince veriler o depodaki `data.json` dosyasına yazılır. İnternet yoksa bir sonraki açılışta tekrar denenir.
 Yeni telefonda aynı depo + token girilip **GitHub'dan geri yükle** denir. Token yalnızca o cihazda saklanır, yedek dosyasına ve `data.json`'a yazılmaz.
 
+## Şifre kilidi
+Ayarlar → **Şifre kilidi**: açılışta şifre sorar. Veriler cihazda ve GitHub'daki `data.json`'da
+AES-GCM 256 ile şifrelenir; anahtar şifreden PBKDF2-SHA256 (310.000 tur) ile türetilir (`js/crypto.js`, tarayıcının Web Crypto API'si).
+Şifre hiçbir yere yazılmaz, unutulursa veri kurtarılamaz. Şifreli veriyi yükleyen cihazda kilit otomatik açılır (şifresiz yazılmasın diye).
+
+## Birden fazla cihaz
+GitHub bağlıysa uygulama açılışta ve her kayıtta önce uzaktakini çeker, birleştirir, sonra yazar (`js/logic/merge.js`):
+antrenmanlar ve tartılar iki taraftan birleşir, ilerleme durumu en son antrenmanı içeren taraftan alınır.
+
 ## Veri güvenliği
 Veriler yalnızca o tarayıcıda durur. Tarayıcı verisini silmek veya başka telefona geçmek her şeyi siler:
 **Ayarlar → JSON yedeği indir** ile düzenli yedek al.

@@ -9,13 +9,14 @@ import { validateProgram, uniqueExercises } from './logic/program.js';
 import * as store from './storage.js';
 import * as sync from './sync.js';
 import * as bw from './logic/bodyweight.js';
+import { mergeData, sameContent } from './logic/merge.js';
 
 const RPES = [6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10];
 const LIFT_NAMES = { squat: 'Squat', bench: 'Bench press', deadlift: 'Deadlift' };
 
-let data = store.load();
+let data = store.load(); // şifre kilidi varsa null: önce kilit ekranı
 let defaultProgram = null;
-let view = 'home';
+let view = data ? 'home' : 'lock';
 let lastSummary = null;
 let historyEx = 'squat';
 const app = document.getElementById('app');
@@ -31,7 +32,26 @@ const num = (v) => {
 };
 const program = () => data.program || defaultProgram;
 const S = () => data.settings;
-const persist = () => { if (!store.save(data)) toast('Kaydedilemedi! Depolama dolu olabilir; yedek al.'); };
+const persist = (touch = true) => {
+  if (touch) data.updatedAt = Date.now();
+  if (!store.save(data)) toast('Kaydedilemedi! Depolama dolu olabilir; yedek al.');
+};
+store.setExtraProvider(() => ({ sync: sync.loadSyncConfig() }));
+let enteredPassword = null;
+const askPassword = async () => {
+  const pw = prompt('GitHub\'daki / yedekteki veriler şifreli. Şifreni gir:');
+  enteredPassword = pw || null;
+  return pw;
+};
+/** Şifreli veri yüklendiyse ve bu cihazda kilit kapalıysa: aynı şifreyle kilidi aç (şifresiz yazılmasın). */
+async function adoptLockIfNeeded() {
+  if (store.isLocked() || !enteredPassword) return;
+  const pw = enteredPassword;
+  enteredPassword = null;
+  sync.useMemory(sync.loadSyncConfig(), () => persist(false));
+  await store.enableLock(pw, data);
+  toast('Veriler şifreli olduğu için bu cihazda da şifre kilidi açıldı');
+}
 const fmtDate = (iso) => new Date(iso).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' });
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -46,7 +66,7 @@ function toast(msg) {
 }
 
 function applyTheme() {
-  const t = S().theme;
+  const t = data ? S().theme : 'auto';
   if (t === 'auto') document.documentElement.removeAttribute('data-theme');
   else document.documentElement.setAttribute('data-theme', t);
 }
@@ -104,7 +124,8 @@ function render() {
   document.querySelectorAll('.tabbar button').forEach((b) => {
     b.classList.toggle('active', b.dataset.view === view || (view === 'workout' && b.dataset.view === 'home') || (view === 'summary' && b.dataset.view === 'home'));
   });
-  const fn = { home: renderHome, program: renderProgram, workout: renderWorkout, summary: renderSummary, history: renderHistory, settings: renderSettings }[view] || renderHome;
+  document.body.classList.toggle('locked', view === 'lock');
+  const fn = { lock: renderLock, home: renderHome, program: renderProgram, workout: renderWorkout, summary: renderSummary, history: renderHistory, settings: renderSettings }[view] || renderHome;
   app.innerHTML = fn();
   if (view === 'history') bindCharts();
   updateWakeLock();
@@ -787,6 +808,8 @@ function renderSettings() {
 
   ${renderSyncCard()}
 
+  ${renderLockCard()}
+
   <section class="card stack">
     <h2>Yedekleme (dosya)</h2>
     <p class="muted small">Veriler yalnızca bu tarayıcıda saklanır. Düzenli olarak yedek al.</p>
@@ -893,19 +916,53 @@ function renderSyncCard() {
 }
 
 let syncing = false;
-async function autoSync(manual = false) {
+let lastPull = 0;
+/**
+ * GitHub ile eşitle: önce uzaktakini çek, bu cihazdakiyle birleştir (antrenman ve tartılar
+ * kaybolmaz), sonra birleşmiş hali geri yaz. Telefon + bilgisayar birlikte kullanılabilir.
+ */
+async function syncNow(manual = false) {
   const c = sync.loadSyncConfig();
-  if (!c || syncing) return;
+  if (!c || syncing || !data) return;
   syncing = true;
-  const r = await sync.pushData(c, { ...data });
+  let msg = null;
+  let ok = false;
+  try {
+    const txt = await sync.pullText(c);
+    let remote = null;
+    let remoteEncrypted = false;
+    if (txt) {
+      const raw = JSON.parse(txt);
+      remoteEncrypted = raw?.enc === 'AES-GCM';
+      remote = store.migrate(await store.unwrap(raw, askPassword));
+    }
+    await adoptLockIfNeeded();
+    const merged = mergeData(data, remote);
+    if (!sameContent(merged, data)) {
+      data = merged;
+      persist(false);
+      if (view !== 'workout') render();
+      toast('Diğer cihazdaki kayıtlar eklendi');
+    }
+    // Kilit durumu değiştiyse (şifre açıldı/kaldırıldı) içerik aynı olsa da yeniden yaz
+    const remoteIsSame = remote && remoteEncrypted === store.isLocked() && sameContent(merged, remote) && (remote.updatedAt || 0) >= (merged.updatedAt || 0);
+    if (!remoteIsSame) {
+      const r = await sync.pushData(c, await store.wrapForExport(data));
+      ok = r.ok; msg = r.message;
+    } else { ok = true; msg = 'GitHub ile eşit.'; }
+  } catch (e) {
+    msg = !navigator.onLine || e?.message === 'Failed to fetch' ? 'İnternet yok; sonra tekrar denenecek.' : (e?.message || 'Eşitleme başarısız.');
+  }
   syncing = false;
+  lastPull = Date.now();
   const now = sync.loadSyncConfig();
   if (!now) return;
-  if (r.ok) { now.lastSync = new Date().toISOString(); now.pending = false; } else now.pending = true;
+  if (ok) { now.lastSync = new Date().toISOString(); now.pending = false; } else now.pending = true;
   sync.saveSyncConfig(now);
-  if (manual || !r.ok) toast(r.ok ? r.message : `GitHub: ${r.message}`);
+  if (manual || !ok) toast(ok ? msg : `GitHub: ${msg}`);
   if (view === 'settings') render();
 }
+const autoSync = syncNow;
 
 async function syncConnect() {
   const target = sync.parseRepo(document.getElementById('sync-repo').value);
@@ -918,16 +975,8 @@ async function syncConnect() {
   if (!t.ok) { alert(t.message); return; }
   if (!t.private && !confirm(`${t.message}\n\nVerilerin herkese açık olur. Yine de devam edilsin mi?`)) return;
   sync.saveSyncConfig(cfg);
-  let remote = null;
-  try { remote = await sync.pullText(cfg); } catch { /* yoksay */ }
-  if (remote) {
-    let d = null;
-    try { d = store.parseBackup(remote); } catch { /* yoksay */ }
-    if (d && d.sessions.length > data.sessions.length && confirm(`GitHub'da ${d.sessions.length} antrenmanlık veri var (bu telefonda ${data.sessions.length}). GitHub'daki yüklensin mi?`)) {
-      data = d; persist(); toast('GitHub\'dan yüklendi'); view = 'home'; render(); return;
-    }
-  }
-  await autoSync(true);
+  persist(false);
+  await syncNow(true);
   render();
 }
 
@@ -937,10 +986,100 @@ async function syncPull() {
   try {
     const txt = await sync.pullText(c);
     if (!txt) { alert('GitHub\'da henüz kayıt yok.'); return; }
-    const d = store.parseBackup(txt);
-    if (!confirm(`GitHub'da ${d.sessions.length} antrenman var (bu telefonda ${data.sessions.length}). Bu telefondaki veriler bununla değiştirilsin mi?`)) return;
-    data = d; persist(); toast('GitHub\'dan yüklendi'); view = 'home'; render();
+    const d = store.migrate(await store.unwrap(JSON.parse(txt), askPassword));
+    if (!confirm(`GitHub'da ${d.sessions.length} antrenman var (bu cihazda ${data.sessions.length}). Bu cihazdaki veriler tamamen bununla değiştirilsin mi?`)) return;
+    data = { ...d, draft: data.draft }; persist(false); await adoptLockIfNeeded(); toast('GitHub\'dan yüklendi'); view = 'home'; render();
   } catch (e) { alert(e.message || 'Yüklenemedi.'); }
+}
+
+// ---------------------------------------------------------------------------
+// Şifre kilidi
+// ---------------------------------------------------------------------------
+function renderLock() {
+  return `
+  <section class="card lock">
+    <p class="lock-ico" aria-hidden="true">🔒</p>
+    <h1>Powerbuilding</h1>
+    <p class="muted">Verilerin şifreli. Devam etmek için şifreni gir.</p>
+    <form data-form="unlock" class="stack">
+      <input type="password" name="pw" autocomplete="current-password" placeholder="Şifre" aria-label="Şifre" class="lock-input">
+      <button class="btn primary big" type="submit">Kilidi aç</button>
+    </form>
+    <details class="small muted"><summary>Şifremi unuttum</summary>
+      <p>Şifre hiçbir yerde saklanmıyor, bu yüzden kurtarılamaz. Şifresiz bir yedeğin (JSON dosyası) varsa bu cihazı sıfırlayıp onu yükleyebilirsin.</p>
+      <button class="btn danger small" data-action="lock-reset">Bu cihazdaki şifreli verileri sil</button>
+    </details>
+  </section>`;
+}
+
+function renderLockCard() {
+  if (store.isLocked()) {
+    return `
+  <section class="card stack" id="lock">
+    <h2>🔒 Şifre kilidi: açık</h2>
+    <p class="muted small">Veriler bu cihazda ve GitHub'da şifreli. Uygulama her açılışta şifre sorar.</p>
+    <form data-form="lock-change" class="stack">
+      <input type="password" name="pw1" autocomplete="new-password" placeholder="Yeni şifre" aria-label="Yeni şifre">
+      <input type="password" name="pw2" autocomplete="new-password" placeholder="Yeni şifre (tekrar)" aria-label="Yeni şifre tekrar">
+      <button class="btn" type="submit">Şifreyi değiştir</button>
+    </form>
+    <button class="btn" data-action="lock-now">Şimdi kilitle</button>
+    <button class="btn ghost" data-action="lock-off">Şifre kilidini kaldır</button>
+  </section>`;
+  }
+  return `
+  <section class="card stack" id="lock">
+    <h2>Şifre kilidi</h2>
+    <p class="muted small">Açılışta şifre sorar ve verileri şifreler (AES-256). GitHub'daki <code>data.json</code> da şifreli olur; token ele geçse bile okunamaz.</p>
+    <p class="warn-text">Şifreyi unutursan veriler kurtarılamaz. Bir yere not et. Telefon ve bilgisayarda aynı şifreyi kullan.</p>
+    <form data-form="lock-on" class="stack">
+      <input type="password" name="pw1" autocomplete="new-password" placeholder="Şifre (en az 6 karakter)" aria-label="Şifre">
+      <input type="password" name="pw2" autocomplete="new-password" placeholder="Şifre (tekrar)" aria-label="Şifre tekrar">
+      <button class="btn primary" type="submit">Şifre kilidini aç</button>
+    </form>
+  </section>`;
+}
+
+async function setPassword(form, mode) {
+  const f = new FormData(form);
+  const p1 = String(f.get('pw1') || '');
+  const p2 = String(f.get('pw2') || '');
+  if (p1.length < 6) { alert('Şifre en az 6 karakter olmalı.'); return; }
+  if (p1 !== p2) { alert('Şifreler aynı değil.'); return; }
+  if (mode === 'on' && !confirm('Şifreyi unutursan veriler KURTARILAMAZ. Not ettin mi?')) return;
+  toast('Şifreleniyor…');
+  const cfg = sync.loadSyncConfig();
+  sync.useMemory(cfg, () => persist(false));
+  await store.enableLock(p1, data);
+  toast(mode === 'on' ? 'Şifre kilidi açıldı' : 'Şifre değiştirildi');
+  render();
+  syncNow();
+}
+
+async function lockOff() {
+  const pw = prompt('Kilidi kaldırmak için mevcut şifreni gir:');
+  if (pw == null) return;
+  if (pw !== store.lockInfo()?.password) { alert('Şifre yanlış.'); return; }
+  const cfg = sync.loadSyncConfig();
+  await store.disableLock(data, cfg);
+  sync.usePlain();
+  toast('Şifre kilidi kaldırıldı');
+  render();
+  syncNow();
+}
+
+async function unlockWith(pw) {
+  try {
+    toast('Açılıyor…');
+    const { data: d, sync: cfg } = await store.unlock(pw);
+    data = d;
+    sync.useMemory(cfg, () => persist(false));
+    view = 'home';
+    render();
+    afterReady();
+  } catch (e) {
+    alert(e.message || 'Açılamadı.');
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1039,6 +1178,13 @@ app.addEventListener('click', (ev) => {
     case 'home': view = 'home'; return render();
     case 'go': view = btn.dataset.view; return render();
     case 'undo': undoLast(); return;
+    case 'lock-now': location.reload(); return;
+    case 'lock-off': lockOff(); return;
+    case 'lock-reset':
+      if (confirm('Bu cihazdaki şifreli veriler silinecek. Şifresiz yedeğin yoksa kurtarılamaz. Emin misin?') && confirm('Son kez: silinsin mi?')) {
+        store.clear(); sync.usePlain(); sync.saveSyncConfig(null); data = store.defaultData(); view = 'home'; render();
+      }
+      return;
     case 'bw-del':
       if (confirm('Bu tartı kaydı silinsin mi?')) { data.bodyweight = data.bodyweight.filter((x) => x.date !== btn.dataset.date); persist(); render(); }
       return;
@@ -1075,7 +1221,7 @@ app.addEventListener('click', (ev) => {
       persist(); render(); return;
     }
     case 'dismiss-stall': { const st = data.exState[btn.dataset.id]; if (st) st.stallCount = 0; persist(); render(); return; }
-    case 'export': store.exportJson({ ...data, draft: data.draft }); return;
+    case 'export': store.exportJson({ ...data }); return;
     case 'save-program': {
       let p;
       try { p = JSON.parse(document.getElementById('program-json').value); } catch (e) { alert(`JSON hatası: ${e.message}`); return; }
@@ -1090,7 +1236,7 @@ app.addEventListener('click', (ev) => {
       return;
     case 'reset-all':
       if (confirm('TÜM veriler silinecek (geçmiş dahil). Önce yedek almak ister misin? Silmek için Tamam.') && confirm('Emin misin? Bu geri alınamaz.')) {
-        store.clear(); data = store.defaultData(); view = 'home'; render();
+        store.clear(); sync.usePlain(); sync.saveSyncConfig(null); data = store.defaultData(); view = 'home'; render();
       }
       return;
     case 'open-ex': {
@@ -1160,11 +1306,11 @@ app.addEventListener('change', (ev) => {
   } else if (t.dataset.action === 'history-ex') {
     historyEx = t.value; render();
   } else if (t.dataset.action === 'import' && t.files[0]) {
-    t.files[0].text().then((txt) => {
+    t.files[0].text().then(async (txt) => {
       try {
-        const d = store.parseBackup(txt);
+        const d = await store.parseBackup(txt, askPassword);
         if (!confirm(`Yedekte ${d.sessions.length} antrenman var. Mevcut veriler bununla değiştirilsin mi?`)) return;
-        data = d; persist(); view = 'home'; toast('Yedek yüklendi'); render();
+        data = d; persist(); await adoptLockIfNeeded(); view = 'home'; toast('Yedek yüklendi'); render(); syncNow();
       } catch (e) { alert(e.message); }
     });
   }
@@ -1183,6 +1329,12 @@ app.addEventListener('submit', (ev) => {
     }
     S().fiveRm = vals;
     persist(); render();
+  } else if (form.dataset.form === 'unlock') {
+    unlockWith(String(new FormData(form).get('pw') || ''));
+  } else if (form.dataset.form === 'lock-on') {
+    setPassword(form, 'on');
+  } else if (form.dataset.form === 'lock-change') {
+    setPassword(form, 'change');
   } else if (form.dataset.form === 'bw') {
     const kg = num(new FormData(form).get('kg'));
     if (!(kg > 20 && kg < 400)) { toast('Geçerli bir kilo gir (örn. 84,5)'); return; }
@@ -1210,6 +1362,19 @@ document.getElementById('timer').addEventListener('click', (ev) => {
 // ---------------------------------------------------------------------------
 // Başlatma
 // ---------------------------------------------------------------------------
+let readyOnce = false;
+/** Veri hazır olduktan sonra (kilit açıldıktan sonra): GitHub ile eşitle ve dinleyicileri kur. */
+function afterReady() {
+  syncNow();
+  if (readyOnce) return;
+  readyOnce = true;
+  window.addEventListener('online', () => syncNow());
+  document.addEventListener('visibilitychange', () => {
+    // Uygulamaya geri dönünce diğer cihazdaki değişiklikleri çek (en fazla dakikada bir)
+    if (document.visibilityState === 'visible' && Date.now() - lastPull > 60000) syncNow();
+  });
+}
+
 async function init() {
   try {
     const res = await fetch('program.json', { cache: 'no-cache' });
@@ -1219,9 +1384,9 @@ async function init() {
     return;
   }
   render();
+  if (view === 'lock') app.querySelector('.lock-input')?.focus();
+  else afterReady();
   try { navigator.storage?.persist?.(); } catch { /* yoksay */ }
-  if (sync.loadSyncConfig()?.pending) autoSync();
-  window.addEventListener('online', () => { if (sync.loadSyncConfig()?.pending) autoSync(); });
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW kaydedilemedi', e));
   }

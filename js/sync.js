@@ -4,11 +4,19 @@
 const KEY = 'powerbuilding-takip:sync';
 const API = 'https://api.github.com';
 
+// Şifre kilidi açıkken ayar localStorage yerine bellekte tutulur ve şifreli kasaya yazılır.
+let memory = undefined;
+let onMemoryChange = () => {};
+export function useMemory(cfg, onChange) { memory = cfg ?? null; onMemoryChange = onChange; }
+export function usePlain() { memory = undefined; }
+
 export function loadSyncConfig() {
+  if (memory !== undefined) return memory;
   try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch { return null; }
 }
 
 export function saveSyncConfig(cfg) {
+  if (memory !== undefined) { memory = cfg ?? null; onMemoryChange(); return; }
   try {
     if (cfg) localStorage.setItem(KEY, JSON.stringify(cfg));
     else localStorage.removeItem(KEY);
@@ -78,8 +86,8 @@ async function getFile(cfg) {
 }
 
 /** Verileri yükler (oluşturur veya günceller). Dönen: { ok, message } */
-export async function pushData(cfg, data) {
-  const body = JSON.stringify({ app: 'powerbuilding-takip', exportedAt: new Date().toISOString(), ...data }, null, 2);
+export async function pushData(cfg, payload) {
+  const body = JSON.stringify(payload, null, 2);
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const existing = await getFile(cfg);

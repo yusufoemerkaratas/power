@@ -1,8 +1,8 @@
 // Çevrimdışı çalışma: önbellekten sun, arka planda güncelle (stale-while-revalidate).
-const CACHE = 'powerbuilding-v7';
+const CACHE = 'powerbuilding-v8';
 const ASSETS = [
   './', 'index.html', 'css/style.css', 'program.json', 'manifest.webmanifest',
-  'js/app.js', 'js/storage.js', 'js/sync.js', 'js/logic/progression.js', 'js/logic/rpe.js', 'js/logic/rounding.js', 'js/logic/program.js', 'js/logic/bodyweight.js',
+  'js/app.js', 'js/storage.js', 'js/sync.js', 'js/logic/progression.js', 'js/logic/rpe.js', 'js/logic/rounding.js', 'js/logic/program.js', 'js/logic/bodyweight.js', 'js/logic/merge.js', 'js/crypto.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 
