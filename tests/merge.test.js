@@ -29,14 +29,20 @@ test('Aynı gün iki tartı: daha yeni kaydedilen kazanır', () => {
   assert.deepEqual(mergeData(a, b).bodyweight, [{ date: '2026-12-01', kg: 84.6 }, { date: '2026-12-02', kg: 84.8 }]);
 });
 
-test('Devam eden antrenman yerel kalır; uzak veri yoksa yerel aynen döner', () => {
-  const local = base({ draft: { x: 1 }, updatedAt: 1 });
-  assert.deepEqual(mergeData(local, base({ updatedAt: 5, sessions: [{ id: 9 }] })).draft, { x: 1 });
+test('Yarım antrenman: daha yeni olan taraf kazanır; bitirilen antrenman geri gelmez', () => {
+  const local = base({ draft: { x: 1 }, draftAt: 10, updatedAt: 1 });
+  // Telefonun verisi silindi (taslak yok, damga yok) → GitHub'daki yarım antrenman geri gelir
+  assert.deepEqual(mergeData(base({ updatedAt: 0 }), local).draft, { x: 1 });
+  // Uzakta taslak yok ama damgası eski → yerel taslak kalır
+  assert.deepEqual(mergeData(local, base({ updatedAt: 5, draftAt: 5, sessions: [{ id: 9 }] })).draft, { x: 1 });
+  // Başka cihazda bitirildi (draft null, daha yeni damga) → taslak geri gelmez
+  assert.equal(mergeData(local, base({ draft: null, draftAt: 20 })).draft, null);
   assert.equal(mergeData(local, null), local);
 });
 
 test('İçerik karşılaştırma updatedAt ve draft\'ı yok sayar', () => {
-  assert.ok(sameContent(base({ updatedAt: 1 }), base({ updatedAt: 2, draft: { y: 1 } })));
+  assert.ok(sameContent(base({ updatedAt: 1 }), base({ updatedAt: 2, lastUndo: { y: 1 } })));
+  assert.ok(!sameContent(base({}), base({ draft: { y: 1 } }))); // yarım antrenman da yedeklenmeli
   assert.ok(!sameContent(base(), base({ sessions: [{ id: 1 }] })));
 });
 

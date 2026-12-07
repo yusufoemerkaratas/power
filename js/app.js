@@ -13,7 +13,7 @@ import * as bw from './logic/bodyweight.js';
 import { mergeData, sameContent, stamp } from './logic/merge.js';
 import { daysBetween, gapAdjust, upcomingWeeks, projectMain, isNewRecord } from './logic/schedule.js';
 
-export const APP_VERSION = '2026.11.30-9';
+export const APP_VERSION = '2026.12.07-1';
 const RPES = [6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10];
 const LIFT_NAMES = { squat: 'Squat', bench: 'Bench press', deadlift: 'Deadlift' };
 
@@ -38,8 +38,22 @@ const num = (v) => {
 };
 const program = () => data.program || defaultProgram;
 const S = () => data.settings;
+let lastDraftJson = null;
+let draftSyncTimer = null;
 const persist = (touch = true) => {
-  if (touch) data.updatedAt = stamp(data);
+  if (touch) {
+    data.updatedAt = stamp(data);
+    // Yarım antrenman değiştiyse (başladı, set girildi, bitti/iptal) damgala ve kısa süre sonra GitHub'a yedekle
+    const dj = JSON.stringify(data.draft ?? null);
+    if (dj !== lastDraftJson) {
+      if (lastDraftJson !== null || data.draft) data.draftAt = data.updatedAt;
+      lastDraftJson = dj;
+      if (sync.loadSyncConfig()) {
+        clearTimeout(draftSyncTimer);
+        draftSyncTimer = setTimeout(() => syncNow(), 30000);
+      }
+    }
+  }
   if (!store.save(data)) toast('Kaydedilemedi! Depolama dolu olabilir; yedek al.');
 };
 /** Bir bölümün değiştiğini işaretle (cihazlar arası birleştirmede o bölümün kazananını belirler). */
@@ -1857,7 +1871,13 @@ document.getElementById('timer').addEventListener('click', (ev) => {
 // ---------------------------------------------------------------------------
 let readyOnce = false;
 /** Veri hazır olduktan sonra (kilit açıldıktan sonra): GitHub ile eşitle ve dinleyicileri kur. */
+function migrateData() {
+  if (data?.exState?.rdl__deadlift && !data.exState.deadlift_volume) data.exState.deadlift_volume = { ...data.exState.rdl__deadlift };
+}
+
 function afterReady() {
+  migrateData();
+  lastDraftJson = JSON.stringify(data?.draft ?? null);
   syncNow();
   if (readyOnce) return;
   readyOnce = true;
@@ -1865,6 +1885,8 @@ function afterReady() {
   document.addEventListener('visibilitychange', () => {
     // Uygulamaya geri dönünce diğer cihazdaki değişiklikleri çek (en fazla dakikada bir)
     if (document.visibilityState === 'visible' && Date.now() - lastPull > 60000) syncNow();
+    // Uygulamadan çıkarken yarım antrenmanı hemen yedekle (telefon veriyi silse de kaybolmasın)
+    if (document.visibilityState === 'hidden' && draftSyncTimer) { clearTimeout(draftSyncTimer); draftSyncTimer = null; syncNow(); }
   });
 }
 

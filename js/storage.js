@@ -138,11 +138,11 @@ export async function disableLock(data, syncCfg) {
   localStorage.removeItem(VAULT);
 }
 
-/** Uzak (GitHub) veya dosya yedeği için: kilit açıksa şifreli zarf, değilse düz veri. Cihaza özel alanlar çıkarılır. */
+/** Uzak (GitHub) veya dosya yedeği için: kilit açıksa şifreli zarf, değilse düz veri. */
 export async function wrapForExport(data) {
-  const { draft, lastUndo, ...rest } = data;
-  if (!lock) return { app: 'powerbuilding-takip', exportedAt: new Date().toISOString(), ...rest, draft: null };
-  return encryptJSON({ data: { ...rest, draft: null } }, lock.key, lock.salt, lock.iter);
+  const { lastUndo, ...rest } = data; // yarım antrenman (draft) da yedeklenir; geri alma bilgisi cihaza özel
+  if (!lock) return { app: 'powerbuilding-takip', exportedAt: new Date().toISOString(), ...rest };
+  return encryptJSON({ data: rest }, lock.key, lock.salt, lock.iter);
 }
 
 /**

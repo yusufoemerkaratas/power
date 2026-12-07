@@ -204,20 +204,6 @@
           "equipment": "cable",
           "rest": 90,
           "elbow": true
-        },
-        {
-          "id": "calf_raise",
-          "name": "Calf raise",
-          "type": "double",
-          "sets": 3,
-          "repMin": 10,
-          "repMax": 15,
-          "rpe": [
-            8,
-            9
-          ],
-          "equipment": "machine",
-          "rest": 90
         }
       ]
     },
@@ -293,20 +279,6 @@
           "equipment": "dumbbell"
         },
         {
-          "id": "leg_ext",
-          "name": "Leg extension",
-          "type": "double",
-          "sets": 3,
-          "repMin": 10,
-          "repMax": 15,
-          "rpe": [
-            8,
-            9
-          ],
-          "equipment": "machine",
-          "rest": 90
-        },
-        {
           "id": "hammer_curl",
           "name": "Hammer curl",
           "type": "double",
@@ -354,23 +326,22 @@
       "name": "Gün 4 – Arka (Hacim)",
       "exercises": [
         {
-          "id": "rdl",
-          "name": "Romanian deadlift",
+          "id": "deadlift_volume",
+          "name": "Deadlift (hacim)",
           "type": "double",
           "sets": 3,
-          "repMin": 6,
-          "repMax": 8,
+          "repMin": 5,
+          "repMax": 5,
           "rpe": [
             7,
             8
           ],
           "equipment": "barbell",
-          "note": "Strap.",
           "rest": 180,
-          "variation": true,
+          "note": "Strap. Ağır deadlift Gün 2'de; burada orta zorlukta, 2–3 tekrar kalsın.",
           "from": {
             "lift": "deadlift",
-            "factor": 0.75
+            "factor": 1.0
           }
         },
         {
@@ -429,34 +400,6 @@
           "equipment": "cable",
           "rest": 90,
           "elbow": true
-        },
-        {
-          "id": "lateral_raise",
-          "name": "Lateral raise",
-          "type": "double",
-          "sets": 3,
-          "repMin": 12,
-          "repMax": 20,
-          "rpe": [
-            8,
-            9
-          ],
-          "equipment": "dumbbell",
-          "rest": 90
-        },
-        {
-          "id": "calf_raise",
-          "name": "Calf raise",
-          "type": "double",
-          "sets": 3,
-          "repMin": 10,
-          "repMax": 15,
-          "rpe": [
-            8,
-            9
-          ],
-          "equipment": "machine",
-          "rest": 90
         },
         {
           "id": "abs_d4",

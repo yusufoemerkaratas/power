@@ -7,7 +7,9 @@
 // - Ayarlar (settingsAt), program (programAt), ilerleme = exState + sıra (progressAt):
 //   her biri kendi zaman damgasıyla bağımsız seçilir. Damga yoksa (eski veri) ilerleme için
 //   en son antrenmanı içeren taraf, sonra updatedAt.
-// - Devam eden antrenman (draft) ve geri alma bilgisi (lastUndo) cihaza özeldir: yerel kalır.
+// - Devam eden antrenman (draft): draftAt'i yeni olan taraf kazanır (bitirildi/iptal = draft null ve yeni damga),
+//   böylece telefon verisi silinse ya da başka cihazdan açılsa da yarım antrenman kaybolmaz.
+// - Geri alma bilgisi (lastUndo) cihaza özeldir.
 // Zaman damgaları uygulamada monoton üretilir (bkz. stamp), saat farkı sırayı bozmaz.
 
 const num = (x) => (Number.isFinite(x) ? x : 0);
@@ -93,11 +95,12 @@ export function mergeData(local, remote) {
     sessions: mergedSessions,
     bodyweight,
     tombstones,
-    draft: local.draft ?? null,
+    draft: (num(remote.draftAt) > num(local.draftAt) ? remote.draft : local.draft) ?? null,
     lastUndo: progressSide === local ? local.lastUndo ?? null : null,
     updatedAt: Math.max(lu, ru),
   };
-  for (const [k, side] of [['settingsAt', settingsSide], ['programAt', programSide], ['progressAt', progressSide]]) {
+  const draftSide = num(remote.draftAt) > num(local.draftAt) ? remote : local;
+  for (const [k, side] of [['settingsAt', settingsSide], ['programAt', programSide], ['progressAt', progressSide], ['draftAt', draftSide]]) {
     if (num(side[k])) out[k] = side[k]; else delete out[k];
   }
   return out;
@@ -111,11 +114,11 @@ function stableStringify(v) {
   return `{${Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${stableStringify(v[k])}`).join(',')}}`;
 }
 
-/** İçerik karşılaştırması (cihaza özel alanlar ve updatedAt hariç). */
+/** İçerik karşılaştırması (yarım antrenman dahil; cihaza özel geri alma bilgisi ve updatedAt hariç). */
 export function sameContent(a, b) {
   if (!a || !b) return false;
   const strip = (d) => {
-    const { updatedAt, draft, lastUndo, app, exportedAt, ...rest } = d;
+    const { updatedAt, lastUndo, app, exportedAt, ...rest } = d;
     return rest;
   };
   return stableStringify(strip(a)) === stableStringify(strip(b));
