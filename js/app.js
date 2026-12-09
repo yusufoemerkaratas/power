@@ -1,7 +1,7 @@
 // Arayüz katmanı. Hesaplamaların tamamı js/logic/ altındaki saf fonksiyonlarda.
 import {
   blockFor, planMain, progressMain, planDouble, progressDouble, initMainState, advancePosition,
-  nextWeek, nextBlockStart, recalibrateMain, backoffFromTop, exerciseStep, mainStep, backoffWeight, bestE1rm, CYCLE_WEEKS,
+  nextWeek, nextBlockStart, recalibrateMain, backoffFromTop, upliftFromVariation, exerciseStep, mainStep, backoffWeight, bestE1rm, CYCLE_WEEKS,
 } from './logic/progression.js';
 import { rirLabel, percentOf1RM } from './logic/rpe.js';
 import { fmtKg, round2, roundDown } from './logic/rounding.js';
@@ -13,7 +13,7 @@ import * as bw from './logic/bodyweight.js';
 import { mergeData, sameContent, stamp } from './logic/merge.js';
 import { daysBetween, gapAdjust, upcomingWeeks, projectMain, isNewRecord } from './logic/schedule.js';
 
-export const APP_VERSION = '2026.12.09-2';
+export const APP_VERSION = '2026.12.09-3';
 const RPES = [6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10];
 const LIFT_NAMES = { squat: 'Squat', bench: 'Bench press', deadlift: 'Deadlift' };
 
@@ -542,6 +542,7 @@ function finishWorkout() {
 
   const session = { id: Date.now(), date: new Date().toISOString(), startedAt: d.startedAt, ...d.pos, dayName: d.dayName, exercises: sessionEx };
   data.sessions.push(session);
+  liftMainsFromVariations();
   data.lastUndo = { sessionId: session.id, ...undo };
   data.position = advancePosition(d.pos, program().days.length);
   data.draft = null;
@@ -1883,6 +1884,59 @@ let readyOnce = false;
 /** Veri hazır olduktan sonra (kilit açıldıktan sonra): GitHub ile eşitle ve dinleyicileri kur. */
 function migrateData() {
   if (data?.exState?.rdl__deadlift && !data.exState.deadlift_volume) data.exState.deadlift_volume = { ...data.exState.rdl__deadlift };
+  if (data && liftMainsFromVariations()) { mark('progress'); refreshDraftMains(); persist(); render(); }
+}
+
+/** Açık antrenmandaki ana hareketin top seti henüz yapılmadıysa yeni (daha yüksek) plana güncelle. */
+function refreshDraftMains() {
+  const d = data?.draft;
+  if (!d) return;
+  for (const e of d.exercises) {
+    if (e.def.type !== 'main') continue;
+    const top = e.sets.find((x) => x.kind === 'top');
+    if (!top || top.done || top.manual) continue;
+    const plan = planFor(e.def, d.pos.week);
+    if (!(plan.topWeight > (top.weight || 0))) continue;
+    top.weight = plan.topWeight;
+    e.reason = plan.reason || e.reason;
+    e.backoffDrop = plan.backoffDrop ?? e.backoffDrop;
+    for (const x of e.sets) if (x.kind === 'backoff' && !x.done && !x.manual) x.weight = backoffWeight(e.def.lift, top.weight, e.backoffDrop, S());
+  }
+}
+
+/** Varyasyonun hangi ana harekete ve hangi oranda sayılacağı (program "from" alanı; eski değiştirilmiş kayıtlar dahil). */
+function variationSource(id, name) {
+  const ex = uniqueExercises(program()).find((x) => x.id === id);
+  if (ex?.from?.lift) return ex.from;
+  if (id === 'rdl__deadlift' || /^deadlift/i.test(String(name || '')) && id !== 'deadlift') return { lift: 'deadlift', factor: 1 };
+  return null;
+}
+
+/**
+ * Son 3 haftadaki varyasyon antrenmanlarından (Gün 4 deadlift'i, hacim bench, duraklamalı squat)
+ * ana hareketin tahmini maksimumunu yükselt: güç kanıtı nerede görüldüyse sayılsın.
+ * Yalnızca güvenilir setler (RPE girilmiş, ≥ 7, 1–12 tekrar). Değişiklik olduysa true.
+ */
+function liftMainsFromVariations() {
+  const since = Date.now() - 21 * 86400000;
+  let changed = false;
+  for (const main of uniqueExercises(program()).filter((m) => m.type === 'main')) {
+    let best = 0;
+    for (const ss of data.sessions) {
+      if (new Date(ss.date).getTime() < since) continue;
+      for (const e of ss.exercises) {
+        const src = variationSource(e.id, e.name);
+        if (!src || src.lift !== main.lift || !e.sets.length) continue;
+        const v = bestE1rm(e.sets.filter((x) => x.rpe != null && x.rpe >= 7));
+        if (v) best = Math.max(best, v / (src.factor || 1));
+      }
+    }
+    const st = mainStateFor(main);
+    if (!best || !st) continue;
+    const r = upliftFromVariation(main.lift, st, best, data.position.week, S(), 'Varyasyon antrenmanı');
+    if (r.changed) { data.exState[main.id] = r.state; changed = true; }
+  }
+  return changed;
 }
 
 function afterReady() {

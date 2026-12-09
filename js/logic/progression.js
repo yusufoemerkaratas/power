@@ -137,6 +137,29 @@ export function initMainState(fiveRm, rir = 0) {
  * Başlangıç ağırlığı düzeltilince (kullanıcı onayıyla): e1RM yeni değere çekilir ve bu haftanın
  * ağırlığı e1RM'den yeniden hesaplanır. Geri set ayarı vb. diğer durum korunur.
  */
+/**
+ * Varyasyondan (ör. Gün 4 deadlift'i, hacim bench) gelen daha yüksek güç kanıtı ana hareketi günceller.
+ * varE1: varyasyonun ana harekete çevrilmiş tahmini maksimumu (e1RM / factor).
+ * Ana hareketin tahmini %2'den fazla düşükse: e1RM yükselir; bu haftanın top seti, yeni e1RM'den
+ * hesaplanan ağırlıktan düşükse ona çekilir (asla düşürmez). Dönen: { state, changed, note }
+ */
+export function upliftFromVariation(lift, state, varE1, week, s, label = '') {
+  if (!state || !(varE1 > 0) || !(state.lastE1rm > 0) || varE1 <= state.lastE1rm * 1.02) return { state, changed: false };
+  const e = round2(varE1);
+  const next = { ...state, lastE1rm: e, e1Recent: [...(state.e1Recent || []), e].slice(-3) };
+  const block = blockFor(week);
+  let note = `${label ? `${label}: ` : ''}tahmini maksimum ~${fmtKg(e)} kg'a yükseldi.`;
+  if (!block.deload && state.forWeek != null && sameParams(blockFor(state.forWeek), block) && state.weight > 0) {
+    const w = roundDown(e * percentOf1RM(block.topReps, block.topRpe), mainStep(lift, s));
+    if (w > state.weight) {
+      next.weight = w;
+      next.reason = `${note} Bu haftanın top seti buna göre ${fmtKg(w)} kg (${block.topReps} tekrar, ${10 - block.topRpe} tekrar kalsın).`;
+      note = next.reason;
+    }
+  }
+  return { state: next, changed: true, note };
+}
+
 export function recalibrateMain(state, fiveRm, rir = 0) {
   const fresh = initMainState(fiveRm, rir);
   if (!state) return fresh;

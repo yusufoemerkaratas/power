@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { roundDown } from '../js/logic/rounding.js';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_SETTINGS as S, blockFor, initMainState, recalibrateMain, planMain, backoffFromTop, backoffDropFor, progressMain, classifyTopSet,
@@ -414,4 +415,18 @@ test('1–2 ve 3–4. hafta aynı hedefte: 3. hafta blok geçişi sayılmaz, ağ
   assert.equal(planMain('squat', r.state, 3, S).topWeight, 102.5); // eskiden e1RM'den 97,5'e düşüyordu
   // 4→5 gerçek blok geçişi (5 tekrar → 3 tekrar) hâlâ e1RM'den
   assert.match(planMain('squat', { ...r.state, forWeek: 4 }, 5, S).reason, /Blok değişimi/);
+});
+
+test('Varyasyondaki daha yüksek güç ana hareketi günceller (asla düşürmez)', async () => {
+  const { upliftFromVariation } = await import('../js/logic/progression.js');
+  const st = { forWeek: 1, weight: 130, lastE1rm: 155, e1Recent: [155], stallCount: 0 };
+  // Gün 4: 140 × 5 @ RPE 8 → e1RM 172,6 → 2. hafta top (5 @ 8 = %81,1) = 140
+  const r = upliftFromVariation('deadlift', st, 140 / 0.811, 2, S, 'Gün 4 deadlift');
+  assert.equal(r.changed, true);
+  assert.equal(r.state.weight, 140);
+  assert.ok(r.state.lastE1rm > 172);
+  // Daha düşük kanıt değiştirmez
+  assert.equal(upliftFromVariation('deadlift', st, 150, 2, S).changed, false);
+  // Blok değişiminde (2→5) sadece e1RM yükselir, plan zaten e1RM'den hesaplanır
+  assert.equal(planMain('deadlift', { ...r.state, forWeek: 4 }, 5, S).topWeight, roundDown(r.state.lastE1rm * 0.863, 2.5));
 });
