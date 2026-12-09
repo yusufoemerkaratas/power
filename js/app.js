@@ -13,7 +13,7 @@ import * as bw from './logic/bodyweight.js';
 import { mergeData, sameContent, stamp } from './logic/merge.js';
 import { daysBetween, gapAdjust, upcomingWeeks, projectMain, isNewRecord } from './logic/schedule.js';
 
-export const APP_VERSION = '2026.12.09-3';
+export const APP_VERSION = '2026.12.09-4';
 const RPES = [6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10];
 const LIFT_NAMES = { squat: 'Squat', bench: 'Bench press', deadlift: 'Deadlift' };
 
@@ -99,9 +99,14 @@ function stepFor(ex) {
   return ex.type === 'main' ? mainStep(ex.lift, S()) : exerciseStep(ex, S(), S().increments);
 }
 
+/** Hareketin ilerleme kaydını yaz (cihazlar arası birleştirme için zaman damgalı). */
+function setEx(id, st) {
+  data.exState[id] = st ? { ...st, at: stamp(data) } : st;
+}
+
 function mainStateFor(ex) {
   const st = data.exState[ex.id];
-  if (st) return st;
+  if (st && st.lastE1rm) return st;
   const five = S().fiveRm[ex.lift];
   return five > 0 ? initMainState(five, S().fiveRmRir ?? 2) : null;
 }
@@ -523,7 +528,7 @@ function finishWorkout() {
         backoffs: done.filter((s) => s.kind === 'backoff'),
         elbowPain: e.elbowPain,
       }, S());
-      data.exState[ex.id] = r.state;
+      setEx(ex.id, r.state);
       summary = r.summary;
       stalled = r.stalled;
       const nw = nextWeek(week);
@@ -532,7 +537,7 @@ function finishWorkout() {
       if (np.reason && !np.reason.includes(r.summary)) summary = `Bu hafta: ${r.summary} Gelecek hafta: ${np.reason}`;
     } else {
       const r = progressDouble(ex, data.exState[ex.id], week, done.filter((s) => s.kind === 'work'), stepFor(ex), S(), e.elbowPain);
-      data.exState[ex.id] = r.state;
+      setEx(ex.id, r.state);
       summary = r.summary;
       next = r.state.weight != null ? `Sonraki: ${fmtKg(r.state.weight)} kg × ${r.state.targetReps}` : null;
     }
@@ -919,7 +924,7 @@ function swapExercise(ei, name) {
 function clearMainPlans() {
   for (const ex of uniqueExercises(program()).filter((e) => e.type === 'main')) {
     const st = data.exState[ex.id];
-    if (st) data.exState[ex.id] = { ...st, forWeek: null, weight: null, stallCount: 0 };
+    if (st) setEx(ex.id, { ...st, forWeek: null, weight: null, stallCount: 0 });
   }
 }
 
@@ -928,7 +933,11 @@ function undoLast() {
   if (!u) return;
   if (data.draft && !confirm('Devam eden antrenman silinecek. Yine de son antrenman geri alınsın mı?')) return;
   if (!confirm('Son antrenman geri alınacak ve düzenlemen için tekrar açılacak. Düzeltip yine "Antrenmanı bitir"e basman gerekir. Devam?')) return;
-  data.exState = u.exState;
+  // Geri alınan durum, o arada GitHub'a giden daha yeni kayıtları ezsin diye yeniden damgalanır
+  const restored = u.exState || {};
+  for (const k of new Set([...Object.keys(data.exState), ...Object.keys(restored)])) {
+    data.exState[k] = { ...(restored[k] || { undone: true }), at: stamp(data) };
+  }
   data.position = u.position;
   data.sessions = data.sessions.filter((x) => x.id !== u.sessionId);
   // Silme işareti: GitHub'daki/diğer cihazdaki kopya bu antrenmanı geri getirmesin
@@ -1101,7 +1110,7 @@ function saveSettings(form) {
       if (v > 0) s.fiveRm[l] = v;
       if (!recal) continue;
       for (const m of uniqueExercises(program()).filter((e) => e.type === 'main' && e.lift === l)) {
-        data.exState[m.id] = recalibrateMain(data.exState[m.id], s.fiveRm[l], newRir);
+        setEx(m.id, recalibrateMain(data.exState[m.id], s.fiveRm[l], newRir));
       }
       progressChanged = true;
     }
@@ -1717,7 +1726,7 @@ app.addEventListener('click', (ev) => {
       clearMainPlans();
       mark('progress'); persist(); render(); autoSync(); return;
     }
-    case 'dismiss-stall': { const st = data.exState[btn.dataset.id]; if (st) st.stallCount = 0; mark('progress'); persist(); render(); return; }
+    case 'dismiss-stall': { const st = data.exState[btn.dataset.id]; if (st) setEx(btn.dataset.id, { ...st, stallCount: 0 }); mark('progress'); persist(); render(); return; }
     case 'export': store.exportJson({ ...data }); return;
     case 'save-program': {
       let p;
@@ -1883,7 +1892,8 @@ document.getElementById('timer').addEventListener('click', (ev) => {
 let readyOnce = false;
 /** Veri hazır olduktan sonra (kilit açıldıktan sonra): GitHub ile eşitle ve dinleyicileri kur. */
 function migrateData() {
-  if (data?.exState?.rdl__deadlift && !data.exState.deadlift_volume) data.exState.deadlift_volume = { ...data.exState.rdl__deadlift };
+  if (data?.exState?.rdl__deadlift && !data.exState.deadlift_volume) setEx('deadlift_volume', { ...data.exState.rdl__deadlift });
+  if (data && rebuildMissingStates()) { mark('progress'); persist(); render(); }
   if (data && liftMainsFromVariations()) { mark('progress'); refreshDraftMains(); persist(); render(); }
 }
 
@@ -1902,6 +1912,38 @@ function refreshDraftMains() {
     e.backoffDrop = plan.backoffDrop ?? e.backoffDrop;
     for (const x of e.sets) if (x.kind === 'backoff' && !x.done && !x.manual) x.weight = backoffWeight(e.def.lift, top.weight, e.backoffDrop, S());
   }
+}
+
+/**
+ * İlerleme kaydı eksik (ya da geri alma sonrası boş) ama geçmişte yapılmış hareketlerin sıradaki
+ * ağırlığını, geçmiş antrenmanlardan yeniden hesapla. Ana hareketlerde tüm geçmiş sırayla oynatılır.
+ */
+function rebuildMissingStates() {
+  let changed = false;
+  const alive = data.sessions; // silinmiş (geri alınmış) olanlar zaten listede yok
+  for (const ex of uniqueExercises(program())) {
+    const st = data.exState[ex.id];
+    const hasState = ex.type === 'main' ? !!st?.lastE1rm : st?.weight != null;
+    if (hasState) continue;
+    const hist = alive.filter((ss) => ss.exercises.some((e) => e.id === ex.id && e.sets.length));
+    if (!hist.length) continue;
+    if (ex.type === 'main') {
+      const five = S().fiveRm[ex.lift];
+      if (!(five > 0)) continue;
+      let ms = initMainState(five, S().fiveRmRir ?? 2);
+      for (const ss of hist) {
+        const e = ss.exercises.find((x) => x.id === ex.id);
+        ms = progressMain(ex.lift, ms, ss.week, { top: e.sets.find((x) => x.kind === 'top'), backoffs: e.sets.filter((x) => x.kind === 'backoff'), elbowPain: e.elbowPain }, S()).state;
+      }
+      setEx(ex.id, ms);
+    } else {
+      const ss = hist[hist.length - 1];
+      const e = ss.exercises.find((x) => x.id === ex.id);
+      setEx(ex.id, progressDouble(ex, null, ss.week, e.sets.filter((x) => x.kind === 'work'), stepFor(ex), S(), e.elbowPain).state);
+    }
+    changed = true;
+  }
+  return changed;
 }
 
 /** Varyasyonun hangi ana harekete ve hangi oranda sayılacağı (program "from" alanı; eski değiştirilmiş kayıtlar dahil). */
@@ -1934,15 +1976,17 @@ function liftMainsFromVariations() {
     const st = mainStateFor(main);
     if (!best || !st) continue;
     const r = upliftFromVariation(main.lift, st, best, data.position.week, S(), 'Varyasyon antrenmanı');
-    if (r.changed) { data.exState[main.id] = r.state; changed = true; }
+    if (r.changed) { setEx(main.id, r.state); changed = true; }
   }
   return changed;
 }
 
-function afterReady() {
-  migrateData();
+async function afterReady() {
   lastDraftJson = JSON.stringify(data?.draft ?? null);
-  syncNow();
+  // Önce en son veriyi çek ve birleştir; düzeltmeler (migrate) ondan sonra — eski verili bir cihaz
+  // kendi eski durumunu "en yeni" diye işaretleyip diğer cihazınkini ezmesin
+  await syncNow();
+  migrateData();
   if (readyOnce) return;
   readyOnce = true;
   window.addEventListener('online', () => syncNow());

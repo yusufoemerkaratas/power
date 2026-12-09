@@ -93,3 +93,14 @@ test('Monoton damga: cihaz saati geride olsa da sıra korunur', () => {
 test('İçerik karşılaştırması alan sırasından bağımsız', () => {
   assert.ok(sameContent({ a: 1, b: { x: 1, y: 2 } }, { b: { y: 2, x: 1 }, a: 1 }));
 });
+
+test('İlerleme hareket başına birleşir: eski cihaz diğerinin hareketlerini ezemez', () => {
+  const phone = base({ progressAt: 100, exState: { deadlift: { weight: 140, at: 100 }, cs_row: { weight: 60, at: 90 }, pulldown: { weight: 55, at: 90 } } });
+  // Bilgisayar eski: row/pulldown yok, deadlift'i daha yeni damgayla (ör. açılışta düzeltme) yazdı
+  const pc = base({ progressAt: 200, exState: { deadlift: { weight: 135, at: 200 } } });
+  const m = mergeData(phone, pc);
+  assert.equal(m.exState.cs_row.weight, 60);
+  assert.equal(m.exState.pulldown.weight, 55);
+  assert.equal(m.exState.deadlift.weight, 135); // en son güncellenen
+  assert.deepEqual(mergeData(pc, phone).exState, m.exState);
+});

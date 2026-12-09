@@ -90,7 +90,7 @@ export function mergeData(local, remote) {
     ...local,
     settings: settingsSide.settings ?? local.settings,
     program: programSide.program ?? null,
-    exState: progressSide.exState || {},
+    exState: mergeExState(local.exState, remote.exState, progressSide === remote),
     position: progressSide.position ?? local.position,
     sessions: mergedSessions,
     bodyweight,
@@ -102,6 +102,23 @@ export function mergeData(local, remote) {
   const draftSide = num(remote.draftAt) > num(local.draftAt) ? remote : local;
   for (const [k, side] of [['settingsAt', settingsSide], ['programAt', programSide], ['progressAt', progressSide], ['draftAt', draftSide]]) {
     if (num(side[k])) out[k] = side[k]; else delete out[k];
+  }
+  return out;
+}
+
+/**
+ * İlerleme durumu hareket başına birleşir: her hareketin kaydındaki zaman damgası (at) yeni olan kazanır.
+ * Damga yoksa (eski veri) ilerleme kazananı tarafın kaydı. Böylece eski verili bir cihaz, diğerindeki
+ * hareketlerin ilerlemesini toptan ezemez.
+ */
+export function mergeExState(a = {}, b = {}, preferB = false) {
+  const out = {};
+  for (const k of new Set([...Object.keys(a || {}), ...Object.keys(b || {})])) {
+    const x = a?.[k]; const y = b?.[k];
+    if (!x) { out[k] = y; continue; }
+    if (!y) { out[k] = x; continue; }
+    const ax = num(x.at); const by = num(y.at);
+    out[k] = by > ax ? y : ax > by ? x : preferB ? y : x;
   }
   return out;
 }
