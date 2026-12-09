@@ -13,7 +13,7 @@ import * as bw from './logic/bodyweight.js';
 import { mergeData, sameContent, stamp } from './logic/merge.js';
 import { daysBetween, gapAdjust, upcomingWeeks, projectMain, isNewRecord } from './logic/schedule.js';
 
-export const APP_VERSION = '2026.12.09-1';
+export const APP_VERSION = '2026.12.09-2';
 const RPES = [6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10];
 const LIFT_NAMES = { squat: 'Squat', bench: 'Bench press', deadlift: 'Deadlift' };
 
@@ -322,7 +322,7 @@ function startWorkout() {
       prescription: prescription(ex, plan),
       backoffDrop: plan.backoffDrop ?? null,
       elbowPain: 0,
-      sets: plan.sets.map((s) => ({ kind: s.kind, weight: s.weight, reps: s.reps, targetRpe: s.rpe, rpe: null, done: false, formBreak: false, manual: false })),
+      sets: plan.sets.map((s) => ({ kind: s.kind, weight: s.weight, reps: s.reps, planReps: s.reps, targetRpe: s.rpe, rpe: null, done: false, formBreak: false, manual: false })),
     };
   });
   data.draft = { startedAt: new Date().toISOString(), pos, dayName: day.name, title: dayTitle(pos), exercises };
@@ -904,7 +904,7 @@ function swapExercise(ei, name) {
   e.def = def;
   e.reason = plan.reason || '';
   e.prescription = prescription(def, plan);
-  e.sets = plan.sets.map((x) => ({ kind: x.kind, weight: x.weight, reps: x.reps, targetRpe: x.rpe, rpe: null, done: false, formBreak: false, manual: false }));
+  e.sets = plan.sets.map((x) => ({ kind: x.kind, weight: x.weight, reps: x.reps, planReps: x.reps, targetRpe: x.rpe, rpe: null, done: false, formBreak: false, manual: false }));
   e.openSi = null;
   e.swapOpen = false;
   persist();
@@ -1616,10 +1616,20 @@ function refreshMinis(ei) {
 function carryWeight(e, si) {
   const s = e.sets[si];
   if (s.weight == null || s.kind === 'top') return;
+  // Set zorlandıysa (tekrar eksik kaldı ve ≤1 tekrar kaldı, ya da tükeniş): sonraki setler ~%5 hafifler
+  const planned = s.planReps ?? s.reps;
+  const struggled = s.rpe != null && (s.rpe >= 10 || (s.reps < planned && s.rpe >= 9));
+  const step = stepFor(e.def) || 0;
+  let next = s.weight;
+  if (struggled && step > 0 && s.weight > 0) {
+    next = Math.min(roundDown(s.weight * 0.95, step), Math.max(0, roundDown(s.weight - step, step)));
+  }
+  let changed = 0;
   for (let j = si + 1; j < e.sets.length; j++) {
     const x = e.sets[j];
-    if (!x.done && !x.manual && x.kind === s.kind) x.weight = s.weight;
+    if (!x.done && !x.manual && x.kind === s.kind) { if (x.weight !== next) changed++; x.weight = next; }
   }
+  if (struggled && changed && next < s.weight) toast(`Zorlandın: sonraki setler ${fmtKg(next)} kg (−${fmtKg(round2(s.weight - next))} kg)`);
 }
 
 function afterSave(ei) {
