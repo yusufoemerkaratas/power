@@ -8,7 +8,7 @@ import {
 const micro = { ...S, barbellStep: 1.25 }; // 0,625'lik plaka (nadir) — en küçük artış 1,25
 
 test('Blok tablosu', () => {
-  assert.equal(blockFor(1).topRpe, 7);
+  assert.equal(blockFor(1).topRpe, 8); // 1–2. hafta da 2 tekrar kalsın
   assert.equal(blockFor(2).key, 'A1');
   assert.equal(blockFor(3).topRpe, 8);
   assert.equal(blockFor(5).topReps, 3);
@@ -20,25 +20,25 @@ test('Başlangıç sağlama testi: 1. hafta ≈ 5RM\'in %90\'ı civarı', () => 
   for (const five of [60, 100, 140, 180]) {
     const plan = planMain('squat', initMainState(five), 1, S);
     const ratio = plan.topWeight / five;
-    // 5 @ RPE 7 = %78,6 / 5 @ RPE 10 = %86,3 → %91 (aşağı yuvarlama sonrası %87–%91)
-    assert.ok(ratio >= 0.86 && ratio <= 0.92, `${five}: oran ${ratio}`);
+    // 5 @ RPE 8 = %81,1 / 5 @ RPE 10 = %86,3 → %94 (aşağı yuvarlama sonrası %91–%94)
+    assert.ok(ratio >= 0.9 && ratio <= 0.95, `${five}: oran ${ratio}`);
     assert.equal(plan.topWeight % 2.5, 0);
   }
-  assert.equal(planMain('squat', initMainState(100), 1, S).topWeight, 90); // 91,07 → 90
+  assert.equal(planMain('squat', initMainState(100), 1, S).topWeight, 92.5); // 93,97 → 92,5
 });
 
 test('Plan: top + 3 geri set; geri set RPE hedefinden, aşağı yuvarlama', () => {
   const plan = planMain('squat', initMainState(100), 1, S);
   assert.equal(plan.sets.length, 4);
   assert.equal(plan.sets[0].kind, 'top');
-  // A1: 5@6 / 5@7 = 0,762 / 0,786 → %3,05 düşüş; 90 × 0,9695 = 87,25 → 85
-  assert.equal(plan.sets[1].weight, 85);
+  // A1: 5@6,5 / 5@8 = 0,774 / 0,811 → %4,6 düşüş; 92,5 × 0,954 = 88,3 → 87,5
+  assert.equal(plan.sets[1].weight, 87.5);
   assert.equal(backoffWeight('squat', 100, 0.1, S), 90);
 });
 
 test('Geri set düşüş oranları (RPE tablosundan)', () => {
   const r = (w) => Math.round(backoffDropFor(blockFor(w)) * 1000) / 10;
-  assert.equal(r(1), 3.1);  // A1
+  assert.equal(r(1), 4.6);  // A1 (= A2)
   assert.equal(r(3), 4.6);  // A2
   assert.equal(r(5), 7.4);  // B
   assert.ok(backoffDropFor(blockFor(5), true) > backoffDropFor(blockFor(5)));
@@ -154,7 +154,7 @@ test('Hafif hafta ve yeni döngü', () => {
   const after = progressMain('deadlift', st, 9, { top: { weight: 117.5, reps: 4, rpe: 5 } }, S);
   assert.deepEqual(after.state, st); // hafif hafta durumu değiştirmez
   const w1 = planMain('deadlift', after.state, 1, S);
-  assert.equal(w1.topWeight, 117.5); // 150 × 0.786 = 117.9 → 117,5
+  assert.equal(w1.topWeight, 120); // 150 × 0,811 = 121,65 → 120
 });
 
 test('Durma sinyali: 2 hafta üst üste ilerleme yok', () => {
@@ -288,18 +288,18 @@ test('program.json geçerli ve beklenen yapıda', () => {
 test('H2 → H3 geçişinde kural tabanlı karar korunur (yuvarlama düşürmesin)', () => {
   const r = progressMain('squat', { forWeek: 2, weight: 75, lastE1rm: 95, stallCount: 0 }, 2,
     { top: { weight: 75, reps: 5, rpe: 7 }, backoffs: [] }, S);
-  assert.equal(r.state.weight, 77.5);
-  // e1RM = 75/0.786 = 95.42 × 0.811 = 77.4 → 75 ; ama kural 77,5 diyor
+  assert.equal(r.state.weight, 80); // hedef 8, gelen 7 → büyük artış
+  // e1RM = 75/0,786 = 95,4 × 0,811 = 77,4 → 75 ; ama geçen haftanın kararı 80
   const plan = planMain('squat', r.state, 3, S);
-  assert.equal(plan.topWeight, 77.5);
+  assert.equal(plan.topWeight, 80);
   assert.match(plan.reason, /korundu/);
 });
 
 test('"Rahat 5 tekrar" (2 tekrar daha yapabilirdi) başlangıcı', () => {
-  // 70 × 5 @ RPE 8 → e1RM 86,3 → 5 @ RPE 7 = %78,6 → 67,8 → 67,5
-  assert.equal(planMain('bench', initMainState(70, 2), 1, S).topWeight, 67.5);
-  assert.equal(planMain('bench', initMainState(70), 1, S).topWeight, 62.5); // eski varsayım (tükeniş)
-  assert.equal(planMain('squat', initMainState(100, 2), 1, S).topWeight, 95);
+  // 70 × 5 @ RPE 8 → e1RM 86,3 → 1. hafta 5 @ RPE 8 = 70 (aynı zorluk, aynı ağırlık)
+  assert.equal(planMain('bench', initMainState(70, 2), 1, S).topWeight, 70);
+  assert.equal(planMain('bench', initMainState(70), 1, S).topWeight, 65); // tükeniş varsayımı
+  assert.equal(planMain('squat', initMainState(100, 2), 1, S).topWeight, 100);
 });
 
 test('Yeniden kalibrasyon: e1RM yükselir, yapılmış ilerleme korunur', () => {
@@ -309,7 +309,7 @@ test('Yeniden kalibrasyon: e1RM yükselir, yapılmış ilerleme korunur', () => 
   assert.equal(r.forWeek, null);
   assert.equal(r.backoffDrop, 0.1);
   assert.equal(recalibrateMain({ lastE1rm: 81 }, 70, 2).lastE1rm, 86.31);
-  assert.equal(planMain('bench', recalibrateMain({ lastE1rm: 81, forWeek: 1, weight: 62.5 }, 70, 2), 2, S).topWeight, 67.5);
+  assert.equal(planMain('bench', recalibrateMain({ lastE1rm: 81, forWeek: 1, weight: 62.5 }, 70, 2), 2, S).topWeight, 70);
 });
 
 // --- Denetimde bulunan hataların tekrar etmemesi için ---------------------------------------

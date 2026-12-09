@@ -35,7 +35,7 @@ test('Pazartesi ve haftalık takvim', () => {
 
 test('Tahmin: 5RM 80 kg squat döngüsü', () => {
   const p = projectMain('squat', initMainState(80), 1, S);
-  assert.deepEqual(p.map((x) => x.weight), [72.5, 75, 77.5, 80, 85, 87.5, 90, 92.5, 82.5]);
+  assert.deepEqual(p.map((x) => x.weight), [75, 77.5, 80, 82.5, 87.5, 90, 92.5, 95, 85]);
   assert.ok(p[8].deload);
   assert.equal(p[4].reps, 3);
 });

@@ -13,7 +13,7 @@ import * as bw from './logic/bodyweight.js';
 import { mergeData, sameContent, stamp } from './logic/merge.js';
 import { daysBetween, gapAdjust, upcomingWeeks, projectMain, isNewRecord } from './logic/schedule.js';
 
-export const APP_VERSION = '2026.12.07-1';
+export const APP_VERSION = '2026.12.09-1';
 const RPES = [6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10];
 const LIFT_NAMES = { squat: 'Squat', bench: 'Bench press', deadlift: 'Deadlift' };
 
@@ -673,7 +673,7 @@ function renderProgram() {
     <p class="muted small">Ana hareketler (squat, bench, deadlift) haftaya göre değişir. Şu an: <b>Hafta ${pos.week}</b>.</p>
     <table class="tbl blocks">
       <tr><th>Hafta</th><th>Top set</th><th>Geri setler</th><th>Zorluk</th></tr>
-      ${[[1, 2, '1 × 5', '3 × 5', '3 tekrar kalsın'], [3, 4, '1 × 5', '3 × 5', '2 tekrar kalsın'], [5, 8, '1 × 3', '3 × 4', '2 tekrar kalsın'], [9, 9, '—', '2 × 4', 'Hafif hafta (4+ kalsın)']]
+      ${[[1, 2, '1 × 5', '3 × 5', '2 tekrar kalsın'], [3, 4, '1 × 5', '3 × 5', '2 tekrar kalsın'], [5, 8, '1 × 3', '3 × 4', '2 tekrar kalsın'], [9, 9, '—', '2 × 4', 'Hafif hafta (4+ kalsın)']]
         .map(([a, b, t, g, r]) => `<tr class="${pos.week >= a && pos.week <= b ? 'cur' : ''}"><td>${a === b ? a : `${a}–${b}`}</td><td>${t}</td><td>${g}</td><td>${r}</td></tr>`).join('')}
     </table>
   </section>

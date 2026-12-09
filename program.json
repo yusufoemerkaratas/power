@@ -97,7 +97,7 @@
           "repMax": 15,
           "rpe": [
             8,
-            8
+            9
           ],
           "equipment": "dumbbell",
           "minWeek": 5,
@@ -157,7 +157,7 @@
           "repMax": 12,
           "rpe": [
             8,
-            8
+            9
           ],
           "equipment": "machine"
         },
@@ -185,7 +185,7 @@
           "repMax": 20,
           "rpe": [
             8,
-            8
+            9
           ],
           "equipment": "cable",
           "rest": 90
@@ -199,7 +199,7 @@
           "repMax": 15,
           "rpe": [
             8,
-            8
+            9
           ],
           "equipment": "cable",
           "rest": 90,
@@ -287,7 +287,7 @@
           "repMax": 15,
           "rpe": [
             8,
-            8
+            9
           ],
           "equipment": "dumbbell",
           "rest": 90,
@@ -382,7 +382,7 @@
           "repMax": 15,
           "rpe": [
             8,
-            8
+            9
           ],
           "equipment": "machine"
         },
@@ -395,7 +395,7 @@
           "repMax": 15,
           "rpe": [
             8,
-            8
+            9
           ],
           "equipment": "cable",
           "rest": 90,
