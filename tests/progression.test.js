@@ -292,7 +292,7 @@ test('H2 → H3 geçişinde kural tabanlı karar korunur (yuvarlama düşürmesi
   // e1RM = 75/0,786 = 95,4 × 0,811 = 77,4 → 75 ; ama geçen haftanın kararı 80
   const plan = planMain('squat', r.state, 3, S);
   assert.equal(plan.topWeight, 80);
-  assert.match(plan.reason, /korundu/);
+  assert.match(plan.reason, /büyük artış/); // aynı hedef: blok geçişi yok, kural tabanlı karar sürer
 });
 
 test('"Rahat 5 tekrar" (2 tekrar daha yapabilirdi) başlangıcı', () => {
@@ -406,4 +406,12 @@ test('Geri dönüş modu: eski en iyinin altındayken artışlar 2 katı, yakla�
   assert.equal(progressMain('bench', { ...st, lastE1rm: 96, e1Recent: [96] }, 3, { top: { weight: 78, reps: 5, rpe: 7 } }, sPB).state.weight, 80); // normal mod: 78 + 2,5 → ızgara 80
   // Eski en iyi girilmemişse normal
   assert.equal(isReturning('bench', st, S), false);
+});
+
+test('1–2 ve 3–4. hafta aynı hedefte: 3. hafta blok geçişi sayılmaz, ağırlık kural tabanlı sürer', () => {
+  const r = progressMain('squat', { forWeek: 2, weight: 102.5, lastE1rm: 123, e1Recent: [123], stallCount: 0 }, 2, { top: { weight: 102.5, reps: 5, rpe: 9 } }, S);
+  assert.equal(r.state.weight, 102.5); // hedef 8, gelen 9 → aynı
+  assert.equal(planMain('squat', r.state, 3, S).topWeight, 102.5); // eskiden e1RM'den 97,5'e düşüyordu
+  // 4→5 gerçek blok geçişi (5 tekrar → 3 tekrar) hâlâ e1RM'den
+  assert.match(planMain('squat', { ...r.state, forWeek: 4 }, 5, S).reason, /Blok değişimi/);
 });

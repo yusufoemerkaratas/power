@@ -33,6 +33,11 @@ const BLOCKS = {
   D:  { key: 'D',  label: 'Hafif hafta', deload: true, sets: 2, reps: 4, rpe: 6 },
 };
 
+/** İki haftanın top set hedefi aynı mı (aynıysa blok geçişi sayılmaz: kural tabanlı ağırlık sürer). */
+export function sameParams(a, b) {
+  return !!a && !!b && !a.deload && !b.deload && a.topReps === b.topReps && a.topRpe === b.topRpe;
+}
+
 /** Haftaya (1–9) göre blok parametreleri. */
 export function blockFor(week) {
   if (week <= 2) return BLOCKS.A1;
@@ -201,7 +206,7 @@ export function planMain(lift, state, week, s) {
 
   let top;
   let reason;
-  const sameBlock = state?.forWeek != null && blockFor(state.forWeek).key === block.key && state.weight > 0;
+  const sameBlock = state?.forWeek != null && sameParams(blockFor(state.forWeek), block) && state.weight > 0;
   if (sameBlock) {
     top = roundDown(state.weight, step); // adım ayarı değiştiyse plaka ızgarasına oturt
     reason = state.reason;
@@ -344,7 +349,7 @@ export function progressMain(lift, state, week, perf, s) {
   const e1Recent = one ? [...(prev.e1Recent || (prev.lastE1rm ? [prev.lastE1rm] : [])), round2(one)].slice(-3) : prev.e1Recent;
 
   // Durma sinyali: aynı blok içinde art arda ilerlemeyen hafta sayısı (dirsek kaynaklı tutma hariç).
-  const sameBlockAsPrev = prev.forWeek != null && blockFor(prev.forWeek).key === block.key;
+  const sameBlockAsPrev = prev.forWeek != null && sameParams(blockFor(prev.forWeek), block);
   const base = sameBlockAsPrev ? (prev.stallCount || 0) : 0;
   const stallCount = elbowHold ? base : next <= w ? base + 1 : 0;
 
