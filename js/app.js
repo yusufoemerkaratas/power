@@ -13,7 +13,7 @@ import * as bw from './logic/bodyweight.js';
 import { mergeData, sameContent, stamp } from './logic/merge.js';
 import { daysBetween, gapAdjust, upcomingWeeks, projectMain, isNewRecord } from './logic/schedule.js';
 
-export const APP_VERSION = '2026.12.09-4';
+export const APP_VERSION = '2026.12.10-1';
 const RPES = [6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10];
 const LIFT_NAMES = { squat: 'Squat', bench: 'Bench press', deadlift: 'Deadlift' };
 
@@ -44,7 +44,8 @@ const persist = (touch = true) => {
   if (touch) {
     data.updatedAt = stamp(data);
     // Yarım antrenman değiştiyse (başladı, set girildi, bitti/iptal) damgala ve kısa süre sonra GitHub'a yedekle
-    const dj = JSON.stringify(data.draft ?? null);
+    const dj = JSON.stringify(data.draft ? { ...data.draft, editedAt: undefined } : null); // düzenleme zamanı hariç
+    if (dj !== lastDraftJson && data.draft) data.draft.editedAt = new Date().toISOString();
     if (dj !== lastDraftJson) {
       if (lastDraftJson !== null || data.draft) data.draftAt = data.updatedAt;
       lastDraftJson = dj;
@@ -484,10 +485,19 @@ function renderSet(e, ei, s, si, label) {
   </div>`;
 }
 
-function finishWorkout() {
+/**
+ * auto: uzun süre açık kalmış antrenmanı soru sormadan bitir (girilen setler sayılır, girilmeyen
+ * hareketler "yapılmadı" → ağırlık aynı kalır). Hiç set yoksa antrenman silinir, sıra değişmez.
+ */
+function finishWorkout(auto = false) {
   const d = data.draft;
   const pending = d.exercises.reduce((a, e) => a + e.sets.filter((s) => !s.done).length, 0);
   const doneCount = d.exercises.reduce((a, e) => a + e.sets.filter((s) => s.done).length, 0);
+  if (!doneCount && auto) {
+    data.draft = null;
+    persist();
+    return;
+  }
   if (!doneCount) {
     if (!confirm('Hiç set kaydedilmedi. Bu antrenman atlanmış sayılıp sıradaki güne geçilsin mi?')) return;
     data.draft = null;
@@ -495,7 +505,7 @@ function finishWorkout() {
     mark('progress'); persist(); stopTimer(); view = 'home'; render(); autoSync();
     return;
   }
-  if (pending && !confirm(`${pending} set kaydedilmedi. Kaydedilmeyen setler hesaba katılmaz. Bitirilsin mi?`)) return;
+  if (!auto && pending && !confirm(`${pending} set kaydedilmedi. Kaydedilmeyen setler hesaba katılmaz. Bitirilsin mi?`)) return;
   const week = d.pos.week;
   const results = [];
   const sessionEx = [];
@@ -545,7 +555,7 @@ function finishWorkout() {
     sessionEx.push({ id: ex.id, name: ex.name, type: ex.type, lift: ex.lift, sets: done, elbowPain: e.elbowPain, summary });
   }
 
-  const session = { id: Date.now(), date: new Date().toISOString(), startedAt: d.startedAt, ...d.pos, dayName: d.dayName, exercises: sessionEx };
+  const session = { id: Date.now(), date: auto ? (d.editedAt || d.startedAt) : new Date().toISOString(), startedAt: d.startedAt, ...d.pos, dayName: d.dayName, exercises: sessionEx, ...(auto ? { autoFinished: true } : {}) };
   data.sessions.push(session);
   liftMainsFromVariations();
   data.lastUndo = { sessionId: session.id, ...undo };
@@ -555,9 +565,27 @@ function finishWorkout() {
   persist();
   stopTimer();
   autoSync();
+  if (auto) {
+    lastSummary = null;
+    data.lastUndo = null; // otomatik bitirilen antrenman için "geri al" sunulmaz
+    persist();
+    return;
+  }
   lastSummary = { title: d.title, results };
   view = 'summary';
   render();
+}
+
+/** 10 saatten uzun süre açık kalmış antrenmanı kendiliğinden bitir. Dönen: bitirildiyse true. */
+function autoFinishStaleDraft() {
+  const d = data?.draft;
+  if (!d) return false;
+  const last = new Date(d.editedAt || d.startedAt).getTime();
+  if (!(Date.now() - last > 10 * 3600000)) return false;
+  const had = d.exercises.some((e) => e.sets.some((x) => x.done));
+  finishWorkout(true);
+  toast(had ? `Yarım kalan antrenman (${fmtDate(d.editedAt || d.startedAt)}) girilen setlerle kaydedildi; girilmeyen hareketlerin ağırlığı aynı kaldı.` : 'Hiç set girilmemiş eski antrenman kaldırıldı.');
+  return true;
 }
 
 function renderSummary() {
@@ -1982,11 +2010,12 @@ function liftMainsFromVariations() {
 }
 
 async function afterReady() {
-  lastDraftJson = JSON.stringify(data?.draft ?? null);
+  lastDraftJson = JSON.stringify(data?.draft ? { ...data.draft, editedAt: undefined } : null);
   // Önce en son veriyi çek ve birleştir; düzeltmeler (migrate) ondan sonra — eski verili bir cihaz
   // kendi eski durumunu "en yeni" diye işaretleyip diğer cihazınkini ezmesin
   await syncNow();
   migrateData();
+  if (autoFinishStaleDraft()) { view = 'home'; render(); }
   if (readyOnce) return;
   readyOnce = true;
   window.addEventListener('online', () => syncNow());
