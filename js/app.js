@@ -14,7 +14,7 @@ import { mergeData, sameContent, stamp } from './logic/merge.js';
 import { warmupSets } from './logic/warmup.js';
 import { daysBetween, gapAdjust, upcomingWeeks, projectMain, isNewRecord } from './logic/schedule.js';
 
-export const APP_VERSION = '2026.12.10-2';
+export const APP_VERSION = '2026.12.10-3';
 const RPES = [6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10];
 const LIFT_NAMES = { squat: 'Squat', bench: 'Bench press', deadlift: 'Deadlift' };
 

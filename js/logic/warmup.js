@@ -1,6 +1,8 @@
 // Isınma setleri (saf fonksiyon). Hesaba katılmaz; sadece yol gösterir.
 // Kademeli ısınma: hacim düşer, yoğunluk top sete yaklaşır (yorgunluk yaratmadan sinir sistemini hazırlar).
 
+import { fmtKg } from './rounding.js';
+
 const BAR = 20;
 
 const SCHEMES = {
@@ -30,7 +32,7 @@ export function warmupSets(top, { lift = 'squat', variation = false, step = 2.5 
     if (w < BAR) w = BAR;
     if (w >= top) break;
     if (out.length && w <= out[out.length - 1].weight) continue;
-    out.push({ weight: w, reps, label: w === BAR ? 'Boş bar' : `${w} kg` });
+    out.push({ weight: w, reps, label: w === BAR ? 'Boş bar' : `${fmtKg(w)} kg` });
   }
   return out;
 }
