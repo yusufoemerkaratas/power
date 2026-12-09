@@ -335,3 +335,10 @@ body:has(.timer:not([hidden])) main { padding-bottom: 160px; }
 .linkbtn.inline { padding: 8px 4px; min-height: 40px; }
 
 .plan .right { text-align: right; }
+
+/* Isınma */
+.warmup { margin: 4px 0 8px; padding: 8px 10px; border-radius: 12px; background: var(--surface-2); }
+.warmup summary { font-weight: 600; min-height: 32px; }
+.warm-list { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+.warm { display: flex; justify-content: space-between; min-height: 44px; align-items: center; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
+.warm.on { color: var(--ok); border-color: var(--ok); font-weight: 600; }

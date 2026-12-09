@@ -1,9 +1,9 @@
 // Çevrimdışı çalışma: internet varsa her zaman en yeni sürüm (ağ önce), yoksa / 4 sn içinde yanıt
 // gelmezse önbellekteki sürüm. Böylece güncellemeler ilk açılışta gelir, salonda çekmese de açılır.
-const CACHE = 'powerbuilding-v32';
+const CACHE = 'powerbuilding-v33';
 const ASSETS = [
   './', 'index.html', 'css/style.css', 'program.json', 'manifest.webmanifest',
-  'js/app.js', 'js/storage.js', 'js/sync.js', 'js/logic/progression.js', 'js/logic/rpe.js', 'js/logic/rounding.js', 'js/logic/program.js', 'js/logic/bodyweight.js', 'js/logic/merge.js', 'js/logic/schedule.js', 'js/crypto.js',
+  'js/app.js', 'js/storage.js', 'js/sync.js', 'js/logic/progression.js', 'js/logic/rpe.js', 'js/logic/rounding.js', 'js/logic/program.js', 'js/logic/bodyweight.js', 'js/logic/merge.js', 'js/logic/schedule.js', 'js/logic/warmup.js', 'js/crypto.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 

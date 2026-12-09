@@ -11,9 +11,10 @@ import * as sync from './sync.js';
 import { deriveKey, encryptJSON, decryptJSON, randomSalt } from './crypto.js';
 import * as bw from './logic/bodyweight.js';
 import { mergeData, sameContent, stamp } from './logic/merge.js';
+import { warmupSets } from './logic/warmup.js';
 import { daysBetween, gapAdjust, upcomingWeeks, projectMain, isNewRecord } from './logic/schedule.js';
 
-export const APP_VERSION = '2026.12.10-1';
+export const APP_VERSION = '2026.12.10-2';
 const RPES = [6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10];
 const LIFT_NAMES = { squat: 'Squat', bench: 'Bench press', deadlift: 'Deadlift' };
 
@@ -396,6 +397,29 @@ function renderExerciseCollapsed(e, ei) {
   </button>`;
 }
 
+/** Barlı ana hareket ve varyasyonlarında ısınma listesi (hesaba katılmaz; işaretlenebilir). */
+function renderWarmup(e, ei) {
+  const ex = e.def;
+  const isMain = ex.type === 'main';
+  if (!isMain && !(ex.from?.lift && ex.equipment === 'barbell')) return '';
+  const first = e.sets[0];
+  if (first?.done || !(first?.weight > 20)) return '';
+  const lift = isMain ? ex.lift : ex.from.lift;
+  const list = warmupSets(first.weight, { lift, variation: !isMain || first.kind !== 'top', step: S().barbellStep || 2.5 });
+  if (!list.length) return '';
+  const done = e.warmDone || [];
+  const all = list.every((_, i) => done[i]);
+  return `
+  <details class="warmup" ${all ? '' : 'open'}>
+    <summary>Isınma ${all ? '✓' : `(${list.length} set, hesaba katılmaz)`}</summary>
+    <div class="warm-list">
+      ${list.map((w, i) => `<button class="warm ${done[i] ? 'on' : ''}" data-action="warm" data-ei="${ei}" data-wi="${i}">
+        <span>${done[i] ? '✓' : '○'} ${esc(w.label)}</span><span class="num">× ${w.reps}</span></button>`).join('')}
+    </div>
+    <p class="muted small">Isınma setleri arası 1–2 dk. Son ısınmadan sonra 2–3 dk dinlenip ${first.kind === 'top' ? 'top sete' : 'ilk sete'} geç.</p>
+  </details>`;
+}
+
 function renderExercise(e, ei) {
   const ex = e.def;
   const names = setNames(e);
@@ -410,6 +434,7 @@ function renderExercise(e, ei) {
       ${ex.note ? `<p class="note">${esc(ex.note)}</p>` : ''}
       ${e.reason ? `<details class="why"><summary>Neden bu ağırlık?</summary><p>${esc(e.reason)}</p></details>` : ''}
     </div>
+    ${renderWarmup(e, ei)}
     ${e.sets.map((s, si) => (si === act ? renderSet(e, ei, s, si, names[si]) : renderSetMini(s, ei, si, names[si]))).join('')}
     <div class="ex-foot">
       <div class="row gap2">
@@ -1642,6 +1667,14 @@ function refreshMinis(ei) {
   const sec = document.getElementById(`ex-${ei}`);
   if (!sec) return;
   const names = setNames(e);
+  // Top set ağırlığı değiştiyse ısınma listesini de güncelle (açık/kapalı durumu korunur)
+  const wu = sec.querySelector('.warmup');
+  if (wu) {
+    const tmp = document.createElement('div');
+    tmp.innerHTML = renderWarmup(e, ei);
+    const fresh = tmp.firstElementChild;
+    if (fresh) { fresh.open = wu.open; wu.replaceWith(fresh); } else wu.remove();
+  }
   sec.querySelectorAll('.set-mini').forEach((el) => {
     const si = +el.dataset.si;
     const tmp = document.createElement('div');
@@ -1697,6 +1730,12 @@ app.addEventListener('click', (ev) => {
     case 'home': view = 'home'; return render();
     case 'go': view = btn.dataset.view; return render();
     case 'undo': undoLast(); return;
+    case 'warm': {
+      const e = data.draft.exercises[+btn.dataset.ei];
+      e.warmDone = e.warmDone || [];
+      e.warmDone[+btn.dataset.wi] = !e.warmDone[+btn.dataset.wi];
+      persist(); rerenderExercise(+btn.dataset.ei); return;
+    }
     case 'lock-now': store.flush().then(() => location.reload()); return;
     case 'lock-off': lockOff(); return;
     case 'lock-reset':
