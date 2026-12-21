@@ -14,7 +14,7 @@ import { mergeData, sameContent, stamp } from './logic/merge.js';
 import { warmupSets } from './logic/warmup.js';
 import { daysBetween, gapAdjust, upcomingWeeks, projectMain, isNewRecord } from './logic/schedule.js';
 
-export const APP_VERSION = '2026.12.21-5';
+export const APP_VERSION = '2026.12.22-1';
 const RPES = [6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10];
 const LIFT_NAMES = { squat: 'Squat', bench: 'Bench press', deadlift: 'Deadlift' };
 
@@ -1735,14 +1735,16 @@ function carryWeight(e, si) {
   // Yapılan setin zorluğuna göre sıradaki setler: çok zorsa hafifler, çok kolaysa bir adım artar
   const rest = e.sets.slice(si + 1).filter((x) => !x.done && !x.manual && x.kind === s.kind);
   if (!rest.length) return;
-  let nextPlan = rest[0];
+  // Hedef RPE aralığı: yardımcı hareketlerde programdaki aralık; ana harekette bloğun geri set hedefi
+  let range = e.def.rpe ? [e.def.rpe[0], e.def.rpe[1]] : [rest[0].targetRpe ?? 8, rest[0].targetRpe ?? 8];
   if (s.kind === 'backoff') {
-    // Geri setler: ilk geri set dinç hedefte (örn. 3–4 kalsın); sonrakilerde yorgunlukla ~1 RPE daha zor normal
+    // İlk geri set dinç hedefte (örn. 3–4 kalsın); sonrakilerde yorgunlukla ~1 RPE daha zor normal
     const blk = blockFor(data.draft.pos.week);
     const nth = e.sets.filter((x) => x.kind === 'backoff' && x.done).length;
     const t = (blk.backoffTarget ?? 7) + (nth > 1 ? 1 : 0);
-    nextPlan = { reps: rest[0].reps, targetRpe: t };
+    range = [t - 0.5, t + 1];
   }
+  const nextPlan = { reps: rest[0].reps, range };
   const { weight: next, dir } = adjustNextSet(s, nextPlan, stepFor(e.def) || 0);
   let changed = 0;
   rest.forEach((x) => { if (x.weight !== next) changed++; x.weight = next; });

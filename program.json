@@ -31,7 +31,7 @@
           "repMax": 12,
           "rpe": [
             8,
-            8
+            9
           ],
           "equipment": "machine"
         },
@@ -71,7 +71,7 @@
           "repMax": 15,
           "rpe": [
             8,
-            8
+            9
           ],
           "equipment": "cable",
           "rest": 90
@@ -128,7 +128,7 @@
           "repMax": 10,
           "rpe": [
             8,
-            8
+            9
           ],
           "equipment": "machine",
           "note": "Nötr tutuş, strap.",
@@ -259,7 +259,7 @@
           "repMax": 12,
           "rpe": [
             8,
-            8
+            9
           ],
           "equipment": "cable",
           "elbow": true,
@@ -344,7 +344,7 @@
           "repMax": 10,
           "rpe": [
             8,
-            8
+            9
           ],
           "equipment": "cable",
           "note": "5. haftadan sonra barfiks seçeneği.",
@@ -359,7 +359,7 @@
           "repMax": 12,
           "rpe": [
             8,
-            8
+            9
           ],
           "equipment": "cable",
           "elbow": true
@@ -416,7 +416,7 @@
           "repMax": 15,
           "rpe": [
             8,
-            8
+            9
           ],
           "equipment": "cable",
           "rest": 90

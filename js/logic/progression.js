@@ -422,31 +422,32 @@ export function planDouble(ex, state, week) {
 }
 
 /**
- * Antrenman İÇİNDE: yapılan sete göre sıradaki setin ağırlığı.
- * done: {weight, reps, rpe, planReps, targetRpe}, next: {reps, targetRpe}
- * · Zor: tükeniş (RPE 10), tekrar eksik + ≤1 kaldı, ya da hedeften 1,5+ RPE zor → yapılan setten (Epley)
- *   sıradaki setin hedefine göre hesapla; en az bir adım, en fazla ~%10 azalt.
- * · Çok kolay: hedeften 2+ RPE kolay ve tekrar tam → bir adım artır (adım ağırlığın %8'inden büyükse artmaz).
- * · Aksi halde aynı ağırlık.
- * Dönüş: { weight, dir: -1 | 0 | 1 }
+ * Antrenman İÇİNDE: yapılan sete göre sıradaki setin ağırlığı (Helms ve ark. 2018 kuralı).
+ * done: {weight, reps, rpe, planReps}, next: {range: [alt, üst] RPE}
+ * · RPE hedef aralığın üstündeyse her 0,5 RPE için −%2; altındaysa her 0,5 RPE için +%2.
+ * · Tekrar eksik kaldı ve ≤1 kaldıysa: tükeniş sayılır (RPE 10) + eksik her tekrar için −%4.
+ * · Tükeniş/eksik tekrarda en az bir adım azalır. Artış en fazla %10, adım ağırlığın %8'inden büyükse artış yok.
+ * Ağırlık en yakın adıma yuvarlanır; değişim yarım adımdan küçükse ağırlık aynı kalır.
+ * Dönüş: { weight, dir: -1 | 0 | 1, pct }
  */
 export function adjustNextSet(done, next, step) {
   const w = done.weight;
-  if (done.rpe == null || !(w > 0) || !(step > 0) || !(done.reps > 0)) return { weight: w, dir: 0 };
-  const target = next?.targetRpe ?? done.targetRpe ?? 8;
+  if (done.rpe == null || !(w > 0) || !(step > 0) || !(done.reps > 0)) return { weight: w, dir: 0, pct: 0 };
+  const t = next?.targetRpe ?? done.targetRpe ?? 8;
+  const [lo, hi] = next?.range || [t, t];
   const planned = done.planReps ?? done.reps;
-  const nextReps = next?.reps ?? planned;
-  const one = w * (1 + (done.reps + 10 - done.rpe) / 30);
-  const ideal = one / (1 + (nextReps + 10 - target) / 30);
-  const hard = done.rpe >= 10 || (done.reps < planned && done.rpe >= 9) || done.rpe >= target + 1.5;
-  if (hard) {
-    const floor = roundDown(w * 0.9, step);
-    const nw = Math.max(0, Math.min(round2(w - step), Math.max(roundDown(ideal, step), floor)));
-    return { weight: nw, dir: nw < w ? -1 : 0 };
-  }
-  const easy = done.rpe <= target - 2 && done.reps >= planned && step / w <= 0.08;
-  if (easy && roundDown(ideal, step) >= w + step) return { weight: round2(w + step), dir: 1 };
-  return { weight: w, dir: 0 };
+  const missed = done.rpe >= 9 ? Math.max(0, planned - done.reps) : 0;
+  const failed = missed > 0 || done.rpe >= 10;
+  let pct = 0;
+  if (missed > 0) pct = -(((10 - hi) / 0.5) * 0.02 + missed * 0.04);
+  else if (done.rpe > hi) pct = -((done.rpe - hi) / 0.5) * 0.02;
+  else if (done.rpe < lo && done.reps >= planned && step / w <= 0.08) pct = Math.min(0.1, ((lo - done.rpe) / 0.5) * 0.02);
+  pct = Math.max(-0.2, pct);
+  let nw = Math.round((w * (1 + pct)) / step) * step;
+  if (pct < 0) nw = Math.min(nw, w);
+  if (failed) nw = Math.min(nw, w - step);
+  nw = Math.max(0, round2(nw));
+  return { weight: nw, dir: nw < w ? -1 : nw > w ? 1 : 0, pct: round2(pct) };
 }
 
 /** Epley ile: w × kapasite (tükenişe kadar tekrar) → yeni ağırlıkta tahmini kapasite. */
