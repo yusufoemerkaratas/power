@@ -151,7 +151,7 @@ test('Hafif hafta ve yeni döngü', () => {
   const deload = planMain('deadlift', st, 9, S);
   assert.ok(deload.deload);
   assert.equal(deload.sets.length, 2);
-  assert.equal(deload.topWeight, 117.5); // 150 × 0.786 = 117.9
+  assert.equal(deload.topWeight, 107.5); // 150 × %72 = 108 → 107,5 (gerçekten hafif)
   const after = progressMain('deadlift', st, 9, { top: { weight: 117.5, reps: 4, rpe: 5 } }, S);
   assert.deepEqual(after.state, st); // hafif hafta durumu değiştirmez
   const w1 = planMain('deadlift', after.state, 1, S);
@@ -250,7 +250,7 @@ test('Hafif hareket (bilek açma) ilerlemez; deload haftası değiştirmez', () 
   assert.deepEqual(progressDouble(legPress, st, 9, sets(100, [12, 12, 12], 6), 5, S).state, st);
   assert.equal(planDouble(legPress, st, 9).sets.length, 2);
   assert.equal(planDouble(lateral, st, 9).sets.length, 2);
-  assert.deepEqual(planDouble(legPress, st, 3).sets.map((x) => x.reps), [10, 9, 8]); // yorgunlukla birer az
+  assert.deepEqual(planDouble(legPress, st, 3).sets.map((x) => x.reps), [10, 10, 10]); // tüm setler aynı hedef, aralığın altına inmez
   assert.deepEqual(planDouble({ ...legPress, repMin: 5, repMax: 5 }, st, 3).sets.map((x) => x.reps), [10, 10, 10]);
 });
 

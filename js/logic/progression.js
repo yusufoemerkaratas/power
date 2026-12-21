@@ -30,7 +30,8 @@ const BLOCKS = {
   A1: { key: 'A1', label: '5 tekrar · 2 tekrar kalsın', topReps: 5, topRepsMin: 4, topRpe: 8, backoffSets: 3, backoffReps: 5, backoffTarget: 6.5, backoffRpe: '≤8', backoffLeft: 'en az 2' },
   A2: { key: 'A2', label: '5 tekrar · 2 tekrar kalsın', topReps: 5, topRepsMin: 4, topRpe: 8, backoffSets: 3, backoffReps: 5, backoffTarget: 6.5, backoffRpe: '≤8', backoffLeft: 'en az 2' },
   B:  { key: 'B',  label: '3 tekrar · 2 tekrar kalsın', topReps: 3, topRepsMin: 2, topRpe: 8, backoffSets: 3, backoffReps: 4, backoffTarget: 6.5, backoffRpe: '7–8', backoffLeft: '2–3' },
-  D:  { key: 'D',  label: 'Hafif hafta', deload: true, sets: 2, reps: 4, rpe: 6 },
+  // Hafif hafta: tahmini maksimumun %72'si (≈ 4+ tekrar yedek), set sayısı yarıya — gerçekten hafif olsun
+  D:  { key: 'D',  label: 'Hafif hafta', deload: true, sets: 2, reps: 4, rpe: 6, pct: 0.72 },
 };
 
 /** İki haftanın top set hedefi aynı mı (aynıysa blok geçişi sayılmaz: kural tabanlı ağırlık sürer). */
@@ -216,13 +217,13 @@ export function planMain(lift, state, week, s) {
   const one = state?.lastE1rm;
 
   if (block.deload) {
-    const w = one ? roundDown(weightFor(one, block.reps, block.rpe), step) : null;
-    const pct = percentOf1RM(block.reps, block.rpe);
+    const pct = block.pct;
+    const w = one ? roundDown(one * pct, step) : null;
     return {
       block, deload: true, topWeight: w,
       sets: Array.from({ length: block.sets }, () => ({ kind: 'work', weight: w, reps: block.reps, rpe: block.rpe })),
       reason: one
-        ? `Hafif hafta: e1RM ~${fmtKg(one)} kg × %${fmtKg(pct * 100)} (${block.reps} @ RPE ${block.rpe}) → ${fmtKg(w)} kg, set sayısı yarıya.`
+        ? `Hafif hafta: tahmini maksimum ~${fmtKg(one)} kg × %${fmtKg(pct * 100)} → ${fmtKg(w)} kg, set sayısı yarıya. Rahat olmalı; toparlanma haftası.`
         : 'Hafif hafta. Başlangıç ağırlığı yok.',
     };
   }
@@ -412,8 +413,9 @@ export function planDouble(ex, state, week) {
   // Aralıklı hareketlerde sonraki setler yorgunlukla ~1 tekrar az (alt sınırın altına inmez);
   // karar ilk sete göre verildiği için bu son setleri tükenişe zorlamaz.
   const fixed = ex.repMin === ex.repMax || ex.type === 'light';
-  const floor = Math.max(1, ex.repMin - 4); // 4 setli harekette son setler yorgunlukla tükenişe itilmesin
-  const sets = Array.from({ length: n }, (_, k) => ({ kind: 'work', weight, reps: fixed ? reps : Math.max(floor, reps - k), rpe }));
+  // Tüm setler aynı hedef tekrarda (yazılan aralığın altına inmez). Yorgunlukla eksik kalırsa
+  // kullanıcı gerçekte yaptığını yazar; karar zaten ilk sete göre verilir.
+  const sets = Array.from({ length: n }, () => ({ kind: 'work', weight, reps: Math.max(ex.repMin, reps), rpe }));
   let reason = state?.reason || (weight == null ? 'İlk kez: ağırlığı sen gir, sonraki hafta hesaplanır.' : '');
   if (blockFor(week).deload) reason = `Hafif hafta: set sayısı yarıya (${n}), ağırlık aynı.`;
   return { sets, reason };

@@ -333,15 +333,19 @@
           "repMin": 5,
           "repMax": 5,
           "rpe": [
-            7,
-            8
+            6,
+            7
           ],
           "equipment": "barbell",
           "rest": 180,
-          "note": "Strap. Ağır deadlift Gün 2'de; burada orta zorlukta, 2–3 tekrar kalsın.",
+          "note": "Strap. O haftanın Gün 2 top set ağırlığının %85'i; ağır gün ilerledikçe bu da ilerler.",
           "from": {
             "lift": "deadlift",
             "factor": 1.0
+          },
+          "relativeTo": {
+            "lift": "deadlift",
+            "pct": 0.85
           }
         },
         {

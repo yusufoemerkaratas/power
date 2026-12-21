@@ -14,7 +14,7 @@ import { mergeData, sameContent, stamp } from './logic/merge.js';
 import { warmupSets } from './logic/warmup.js';
 import { daysBetween, gapAdjust, upcomingWeeks, projectMain, isNewRecord } from './logic/schedule.js';
 
-export const APP_VERSION = '2026.12.10-3';
+export const APP_VERSION = '2026.12.21-1';
 const RPES = [6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10];
 const LIFT_NAMES = { squat: 'Squat', bench: 'Bench press', deadlift: 'Deadlift' };
 
@@ -120,6 +120,17 @@ function isHidden(ex, pos) {
 function basePlan(ex, week) {
   if (ex.type === 'main') return planMain(ex.lift, mainStateFor(ex), week, S());
   const plan = planDouble(ex, data.exState[ex.id], week);
+  // Ana hareketin o haftaki top setine bağlı hareket (ör. Gün 4 deadlift'i = Gün 2 top set'inin %85'i)
+  if (ex.relativeTo?.lift) {
+    const main = uniqueExercises(program()).find((m) => m.type === 'main' && m.lift === ex.relativeTo.lift);
+    const mp = main ? planMain(main.lift, mainStateFor(main), week, S()) : null;
+    if (mp?.topWeight) {
+      const w = roundDown(mp.topWeight * ex.relativeTo.pct, stepFor(ex));
+      plan.sets.forEach((x) => { x.weight = w; x.reps = ex.repMin; });
+      plan.reason = `Bu haftanın ${LIFT_NAMES[ex.relativeTo.lift]} top seti ${fmtKg(mp.topWeight)} kg × %${Math.round(ex.relativeTo.pct * 100)} → ${fmtKg(w)} kg. Ağır gün ilerledikçe bu da ilerler.`;
+      return plan;
+    }
+  }
   // Ana hareketin varyasyonu ilk kez yapılıyorsa (hacim bench, duraklamalı squat, RDL):
   // başlangıç ağırlığını ana hareketin e1RM'inden hesapla (kullanıcıya "sen gir" deme)
   if (!data.exState[ex.id] && ex.from?.lift && plan.sets[0]?.weight == null) {
@@ -132,6 +143,12 @@ function basePlan(ex, week) {
       plan.sets.forEach((x) => { x.weight = w; });
       plan.reason = `İlk kez: ${LIFT_NAMES[ex.from.lift]} gücünden (e1RM ~${fmtKg(one)} kg${ex.from.factor !== 1 ? ` × %${Math.round(ex.from.factor * 100)}` : ''}) ${ex.repMin} tekrar, ${leftText(rpe)} için ${fmtKg(w)} kg. Zor ya da kolay gelirse gelecek hafta ayarlanır.`;
     }
+  }
+  // Hafif haftada ana hareket varyasyonları (duraklamalı squat, hacim bench) de %10 hafif
+  if (blockFor(week).deload && ex.from?.lift && plan.sets[0]?.weight > 0) {
+    const w = roundDown(plan.sets[0].weight * 0.9, stepFor(ex));
+    plan.sets.forEach((x) => { x.weight = w; });
+    plan.reason = `Hafif hafta: set sayısı yarıya, ağırlık %10 hafif (${fmtKg(w)} kg).`;
   }
   return plan;
 }
@@ -457,7 +474,7 @@ function renderExercise(e, ei) {
 }
 
 function renderSetMini(s, ei, si, label) {
-  const w = s.weight != null ? `${fmtKg(s.weight)} kg` : '– kg';
+  const w = s.weight == null ? '– kg' : s.weight === 0 ? 'vücut ağırlığı' : `${fmtKg(s.weight)} kg`;
   const r = s.done && s.rpe != null ? ` · RPE ${fmtKg(s.rpe)}` : '';
   return `
   <button class="set-mini ${s.done ? 'done' : ''}" data-action="open-set" data-ei="${ei}" data-si="${si}">
