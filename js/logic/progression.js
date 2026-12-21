@@ -421,6 +421,34 @@ export function planDouble(ex, state, week) {
   return { sets, reason };
 }
 
+/**
+ * Antrenman İÇİNDE: yapılan sete göre sıradaki setin ağırlığı.
+ * done: {weight, reps, rpe, planReps, targetRpe}, next: {reps, targetRpe}
+ * · Zor: tükeniş (RPE 10), tekrar eksik + ≤1 kaldı, ya da hedeften 1,5+ RPE zor → yapılan setten (Epley)
+ *   sıradaki setin hedefine göre hesapla; en az bir adım, en fazla ~%10 azalt.
+ * · Çok kolay: hedeften 2+ RPE kolay ve tekrar tam → bir adım artır (adım ağırlığın %8'inden büyükse artmaz).
+ * · Aksi halde aynı ağırlık.
+ * Dönüş: { weight, dir: -1 | 0 | 1 }
+ */
+export function adjustNextSet(done, next, step) {
+  const w = done.weight;
+  if (done.rpe == null || !(w > 0) || !(step > 0) || !(done.reps > 0)) return { weight: w, dir: 0 };
+  const target = next?.targetRpe ?? done.targetRpe ?? 8;
+  const planned = done.planReps ?? done.reps;
+  const nextReps = next?.reps ?? planned;
+  const one = w * (1 + (done.reps + 10 - done.rpe) / 30);
+  const ideal = one / (1 + (nextReps + 10 - target) / 30);
+  const hard = done.rpe >= 10 || (done.reps < planned && done.rpe >= 9) || done.rpe >= target + 1.5;
+  if (hard) {
+    const floor = roundDown(w * 0.9, step);
+    const nw = Math.max(0, Math.min(round2(w - step), Math.max(roundDown(ideal, step), floor)));
+    return { weight: nw, dir: nw < w ? -1 : 0 };
+  }
+  const easy = done.rpe <= target - 2 && done.reps >= planned && step / w <= 0.08;
+  if (easy && roundDown(ideal, step) >= w + step) return { weight: round2(w + step), dir: 1 };
+  return { weight: w, dir: 0 };
+}
+
 /** Epley ile: w × kapasite (tükenişe kadar tekrar) → yeni ağırlıkta tahmini kapasite. */
 function capacityAt(w, capacity, newW) {
   if (!(w > 0) || !(newW > 0)) return capacity;
@@ -497,10 +525,14 @@ export function progressDouble(ex, state, week, sets, step, s, elbowPain = 0) {
     const newD = capacityAt(w, capacity, w + step) - (10 - rpeHigh);
     const fitsNext = w === 0 || newD >= ex.repMin - 1;
     if (!bodyweight && first.reps >= ex.repMax && first.rpe <= thr && noCollapse && fitsNext) {
-      next = w + step;
+      // Çok kolaysa (hedeften 2+ RPE düşük) ve iki adım sonra bile alt sınır tutuyorsa → iki adım
+      const newD2 = capacityAt(w, capacity, w + 2 * step) - (10 - rpeHigh);
+      const two = w > 0 && !coarse && first.rpe <= rpeHigh - 2 && newD2 >= ex.repMin;
+      next = w + (two ? 2 : 1) * step;
+      const nd = two ? newD2 : newD;
       // Yeni ağırlıkta tahmini kapasiteden hedef (iri adımda ilk hafta tükenişe gitmesin)
-      targetReps = w === 0 ? ex.repMin : Math.max(lo, Math.min(ex.repMax, Math.floor(newD)));
-      why = `${cap(firstTxt)} (üst sınır) → artış, hedef ${targetReps} tekrar`;
+      targetReps = w === 0 ? ex.repMin : Math.max(lo, Math.min(ex.repMax, Math.floor(nd)));
+      why = `${cap(firstTxt)} (üst sınır${two ? ', çok rahat' : ''}) → ${two ? 'iki adım ' : ''}artış, hedef ${targetReps} tekrar`;
     } else if (!bodyweight && D < ex.repMin - 2) {
       next = Math.max(0, w - step);
       targetReps = ex.repMin;

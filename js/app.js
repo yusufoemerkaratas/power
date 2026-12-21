@@ -1,7 +1,7 @@
 // Arayüz katmanı. Hesaplamaların tamamı js/logic/ altındaki saf fonksiyonlarda.
 import {
   blockFor, planMain, progressMain, planDouble, progressDouble, initMainState, advancePosition,
-  nextWeek, nextBlockStart, recalibrateMain, backoffFromTop, upliftFromVariation, exerciseStep, mainStep, backoffWeight, bestE1rm, CYCLE_WEEKS,
+  nextWeek, nextBlockStart, recalibrateMain, backoffFromTop, upliftFromVariation, exerciseStep, mainStep, backoffWeight, bestE1rm, adjustNextSet, CYCLE_WEEKS,
 } from './logic/progression.js';
 import { rirLabel, percentOf1RM } from './logic/rpe.js';
 import { fmtKg, round2, roundDown } from './logic/rounding.js';
@@ -14,7 +14,7 @@ import { mergeData, sameContent, stamp } from './logic/merge.js';
 import { warmupSets } from './logic/warmup.js';
 import { daysBetween, gapAdjust, upcomingWeeks, projectMain, isNewRecord } from './logic/schedule.js';
 
-export const APP_VERSION = '2026.12.21-1';
+export const APP_VERSION = '2026.12.21-2';
 const RPES = [6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10];
 const LIFT_NAMES = { squat: 'Squat', bench: 'Bench press', deadlift: 'Deadlift' };
 
@@ -125,9 +125,10 @@ function basePlan(ex, week) {
     const main = uniqueExercises(program()).find((m) => m.type === 'main' && m.lift === ex.relativeTo.lift);
     const mp = main ? planMain(main.lift, mainStateFor(main), week, S()) : null;
     if (mp?.topWeight) {
-      const w = roundDown(mp.topWeight * ex.relativeTo.pct, stepFor(ex));
+      const pct = data.exState[ex.id]?.pct ?? ex.relativeTo.pct;
+      const w = roundDown(mp.topWeight * pct, stepFor(ex));
       plan.sets.forEach((x) => { x.weight = w; x.reps = ex.repMin; });
-      plan.reason = `Bu haftanın ${LIFT_NAMES[ex.relativeTo.lift]} top seti ${fmtKg(mp.topWeight)} kg × %${Math.round(ex.relativeTo.pct * 100)} → ${fmtKg(w)} kg. Ağır gün ilerledikçe bu da ilerler.`;
+      plan.reason = `Bu haftanın ${LIFT_NAMES[ex.relativeTo.lift]} top seti ${fmtKg(mp.topWeight)} kg × %${fmtKg(Math.round(pct * 1000) / 10)} → ${fmtKg(w)} kg. Oran senin cevaplarına göre ayarlanır; ağır gün ilerledikçe bu da ilerler.`;
       return plan;
     }
   }
@@ -364,7 +365,7 @@ function setLabel(s, i, ex) {
 
 function activeEx(d) {
   if (d.openEx != null && d.exercises[d.openEx]) return d.openEx;
-  const i = d.exercises.findIndex((e) => e.sets.some((s) => !s.done));
+  const i = d.exercises.findIndex((e) => !e.skipped && e.sets.some((s) => !s.done));
   return i === -1 ? null : i;
 }
 
@@ -406,7 +407,14 @@ function renderExerciseCollapsed(e, ei) {
   const n = e.sets.filter((s) => s.done).length;
   const all = n === e.sets.length;
   const s0 = e.sets[0];
-  const w = s0.weight != null ? `${fmtKg(s0.weight)} kg × ${s0.reps}` : `${s0.reps} tekrar`;
+  const w = s0.weight == null ? `${s0.reps} tekrar` : s0.weight === 0 ? `vücut ağırlığı × ${s0.reps}` : `${fmtKg(s0.weight)} kg × ${s0.reps}`;
+  if (e.skipped) {
+    return `
+  <button class="card ex-mini skipped" data-action="open-ex" data-ei="${ei}" id="ex-${ei}">
+    <span class="ex-mini-name">⤼ ${esc(e.def.name)}</span>
+    <span class="muted small">atlandı · geri almak için dokun</span>
+  </button>`;
+  }
   return `
   <button class="card ex-mini ${all ? 'complete' : ''}" data-action="open-ex" data-ei="${ei}" id="ex-${ei}">
     <span class="ex-mini-name">${all ? '✓ ' : ''}${esc(e.def.name)}</span>
@@ -456,6 +464,7 @@ function renderExercise(e, ei) {
     <div class="ex-foot">
       <div class="row gap2">
         <button class="btn ghost small grow" data-action="add-set" data-ei="${ei}">+ Set ekle</button>
+        ${e.sets.some((x) => x.done) ? '' : `<button class="btn ghost small grow" data-action="skip-ex" data-ei="${ei}">⤼ Bu hareketi atla</button>`}
         ${ex.type !== 'main' ? `<button class="btn ghost small grow" data-action="swap-toggle" data-ei="${ei}">⇄ Hareketi değiştir</button>` : ''}
       </div>
       ${e.swapOpen ? renderSwapPanel(e, ei) : ''}
@@ -533,7 +542,7 @@ function renderSet(e, ei, s, si, label) {
  */
 function finishWorkout(auto = false) {
   const d = data.draft;
-  const pending = d.exercises.reduce((a, e) => a + e.sets.filter((s) => !s.done).length, 0);
+  const pending = d.exercises.filter((e) => !e.skipped).reduce((a, e) => a + e.sets.filter((s) => !s.done).length, 0);
   const doneCount = d.exercises.reduce((a, e) => a + e.sets.filter((s) => s.done).length, 0);
   if (!doneCount && auto) {
     data.draft = null;
@@ -588,10 +597,29 @@ function finishWorkout(auto = false) {
       next = np.topWeight != null ? `Hafta ${nw}: ${np.deload ? `${np.sets.length} × ${np.sets[0].reps}` : `top ${np.sets[0].reps}`} @ ${fmtKg(np.topWeight)} kg${np.deload ? '' : `, geri ${fmtKg(np.sets[1].weight)} kg`}` : null;
       if (np.reason && !np.reason.includes(r.summary)) summary = `Bu hafta: ${r.summary} Gelecek hafta: ${np.reason}`;
     } else {
-      const r = progressDouble(ex, data.exState[ex.id], week, done.filter((s) => s.kind === 'work'), stepFor(ex), S(), e.elbowPain);
-      setEx(ex.id, r.state);
-      summary = r.summary;
-      next = r.state.weight != null ? `Sonraki: ${fmtKg(r.state.weight)} kg × ${r.state.targetReps}` : null;
+      if (ex.relativeTo?.lift) {
+        // Ağır günün yüzdesi olarak çalışan hareket: oranı ilk setin zorluğuna göre ayarla
+        const first = done.find((x) => x.kind === 'work');
+        const cur = data.exState[ex.id]?.pct ?? ex.relativeTo.pct;
+        const hi = ex.rpe ? ex.rpe[1] : 7; const lo = ex.rpe ? ex.rpe[0] : 6;
+        let pct = cur; let why;
+        if (first?.rpe == null) why = 'Kaç tekrar kaldığı girilmedi → oran aynı';
+        else if (first.rpe >= hi + 1 || first.reps < ex.repMin) {
+          const big = first.rpe >= hi + 2 || first.reps < ex.repMin;
+          pct = Math.max(0.65, cur - (big ? 0.05 : 0.025));
+          why = `İlk set ${first.reps} tekrar, ${fmtKg(10 - first.rpe)} kaldı → hedeften zor, oran %${fmtKg(Math.round(cur * 1000) / 10)} → %${fmtKg(Math.round(pct * 1000) / 10)}`;
+        } else if (first.rpe <= lo) { pct = Math.min(0.9, cur + 0.025); why = `İlk set rahattı (4+ kaldı) → oran %${fmtKg(Math.round(cur * 1000) / 10)} → %${fmtKg(Math.round(pct * 1000) / 10)}`; }
+        else why = `İlk set hedefte → oran aynı (%${fmtKg(Math.round(cur * 1000) / 10)})`;
+        pct = Math.round(pct * 1000) / 1000;
+        setEx(ex.id, { pct, reason: why });
+        summary = `${why}.`;
+        next = `Sonraki: ağır günün top setinin %${fmtKg(Math.round(pct * 1000) / 10)}'i`;
+      } else {
+        const r = progressDouble(ex, data.exState[ex.id], week, done.filter((s) => s.kind === 'work'), stepFor(ex), S(), e.elbowPain);
+        setEx(ex.id, r.state);
+        summary = r.summary;
+        next = r.state.weight != null ? `Sonraki: ${fmtKg(r.state.weight)} kg × ${r.state.targetReps}` : null;
+      }
     }
     results.push({ name: ex.name, summary, next, stalled, record });
     sessionEx.push({ id: ex.id, name: ex.name, type: ex.type, lift: ex.lift, sets: done, elbowPain: e.elbowPain, summary });
@@ -1704,20 +1732,23 @@ function refreshMinis(ei) {
 function carryWeight(e, si) {
   const s = e.sets[si];
   if (s.weight == null || s.kind === 'top') return;
-  // Set zorlandıysa (tekrar eksik kaldı ve ≤1 tekrar kaldı, ya da tükeniş): sonraki setler ~%5 hafifler
-  const planned = s.planReps ?? s.reps;
-  const struggled = s.rpe != null && (s.rpe >= 10 || (s.reps < planned && s.rpe >= 9));
-  const step = stepFor(e.def) || 0;
-  let next = s.weight;
-  if (struggled && step > 0 && s.weight > 0) {
-    next = Math.min(roundDown(s.weight * 0.95, step), Math.max(0, roundDown(s.weight - step, step)));
+  // Yapılan setin zorluğuna göre sıradaki setler: çok zorsa hafifler, çok kolaysa bir adım artar
+  const rest = e.sets.slice(si + 1).filter((x) => !x.done && !x.manual && x.kind === s.kind);
+  if (!rest.length) return;
+  let nextPlan = rest[0];
+  if (s.kind === 'backoff') {
+    // Geri setler: ilk geri set dinç hedefte (örn. 3–4 kalsın); sonrakilerde yorgunlukla ~1 RPE daha zor normal
+    const blk = blockFor(data.draft.pos.week);
+    const nth = e.sets.filter((x) => x.kind === 'backoff' && x.done).length;
+    const t = (blk.backoffTarget ?? 7) + (nth > 1 ? 1 : 0);
+    nextPlan = { reps: rest[0].reps, targetRpe: t };
   }
+  const { weight: next, dir } = adjustNextSet(s, nextPlan, stepFor(e.def) || 0);
   let changed = 0;
-  for (let j = si + 1; j < e.sets.length; j++) {
-    const x = e.sets[j];
-    if (!x.done && !x.manual && x.kind === s.kind) { if (x.weight !== next) changed++; x.weight = next; }
-  }
-  if (struggled && changed && next < s.weight) toast(`Zorlandın: sonraki setler ${fmtKg(next)} kg (−${fmtKg(round2(s.weight - next))} kg)`);
+  rest.forEach((x) => { if (x.weight !== next) changed++; x.weight = next; });
+  if (!changed || !dir) return;
+  if (dir < 0) toast(`Zor geldi: sonraki setler ${fmtKg(next)} kg (−${fmtKg(round2(s.weight - next))} kg)`);
+  else toast(`Rahat geldi: sonraki setler ${fmtKg(next)} kg (+${fmtKg(round2(next - s.weight))} kg)`);
 }
 
 function afterSave(ei) {
@@ -1829,7 +1860,19 @@ app.addEventListener('click', (ev) => {
         store.clear(); sync.usePlain(); sync.saveSyncConfig(null); data = store.defaultData(); view = 'create'; render();
       }
       return;
+    case 'skip-ex': {
+      const e = data.draft.exercises[+btn.dataset.ei];
+      e.skipped = true;
+      data.draft.openEx = null;
+      persist(); render();
+      const nx = activeEx(data.draft);
+      if (nx != null) document.getElementById(`ex-${nx}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      toast(`${e.def.name} atlandı — gelecek sefere aynı ağırlıkla gelir`);
+      return;
+    }
     case 'open-ex': {
+      const ox = data.draft.exercises[+btn.dataset.ei];
+      if (ox?.skipped) ox.skipped = false; // atlananı geri al
       data.draft.openEx = +btn.dataset.ei;
       persist(); render();
       document.getElementById(`ex-${btn.dataset.ei}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });

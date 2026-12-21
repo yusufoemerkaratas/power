@@ -338,14 +338,14 @@
           ],
           "equipment": "barbell",
           "rest": 180,
-          "note": "Strap. O haftanın Gün 2 top set ağırlığının %85'i; ağır gün ilerledikçe bu da ilerler.",
+          "note": "Strap. O haftanın Gün 2 top set ağırlığının ~%80'i; zorlanırsan oran kendiliğinden düşer.",
           "from": {
             "lift": "deadlift",
             "factor": 1.0
           },
           "relativeTo": {
             "lift": "deadlift",
-            "pct": 0.85
+            "pct": 0.8
           }
         },
         {

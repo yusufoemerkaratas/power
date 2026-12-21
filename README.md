@@ -68,6 +68,11 @@ Ağırlık adımı büyük olan yardımcılarda (ör. 8 kg dumbbell'de −%10 = 
 
 **Geri dönüş modu:** Ayarlar'a eskiden yapılan en iyi (ağırlık × tekrar) girilirse, şu anki e1RM bunun %95'inin altındayken ana hareket artışları 2 katı olur (bench: hedefte +2,5 / kolay +5; squat-deadlift: hedefte +5 / kolay +10). RPE kuralı aynen geçerli. Dayanak: daha önce kazanılmış kuvvet daha hızlı geri gelir (Staron 1991; Seaborne 2018).
 
+- **Antrenman içinde (setten sete):** bir set hedeften belirgin zor geldiyse (tükeniş, tekrar eksik + ≤1 kaldı, ya da hedeften 1,5+ RPE zor) sıradaki setler o setin performansından hesaplanıp en az bir adım, en fazla ~%10 hafifler. Hedeften 2+ RPE kolaysa bir adım artar. Ana harekette ilk geri setin hedefi bloğun geri set RPE'si, sonrakiler +1.
+- **Hareketi atla:** henüz set girilmemiş harekette "Bu hareketi atla". Atlanan hareket "yapılmadı" sayılır, sonraki sefer aynı ağırlıkla gelir.
+- **Gün 4 deadlift (hacim):** o haftanın Gün 2 top setinin %80'i ile başlar. İlk set 2 kaldıysa oran −2,5 puan, 1–0 kaldıysa −5 puan; 4+ kaldıysa +2,5 puan (%65–90 arası).
+- **Çift ilerlemede çok rahat üst sınır:** ilk set hedeften 2+ RPE kolay ve iki adım sonra bile alt sınır tutuyorsa iki adım artar.
+
 ## Yerelde çalıştırma
 ES modülleri `file://` üzerinden çalışmaz, küçük bir sunucu gerekir:
 ```bash
