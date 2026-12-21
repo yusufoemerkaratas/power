@@ -14,7 +14,7 @@ import { mergeData, sameContent, stamp } from './logic/merge.js';
 import { warmupSets } from './logic/warmup.js';
 import { daysBetween, gapAdjust, upcomingWeeks, projectMain, isNewRecord } from './logic/schedule.js';
 
-export const APP_VERSION = '2026.12.22-2';
+export const APP_VERSION = '2026.12.22-3';
 const RPES = [6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10];
 const LIFT_NAMES = { squat: 'Squat', bench: 'Bench press', deadlift: 'Deadlift' };
 
@@ -195,6 +195,79 @@ function planFor(ex, week) {
   plan.reason = `${adj.note} Normal plan: ${plan.reason || ''}`.trim();
   plan.gap = adj;
   return plan;
+}
+
+/** Başka bir programa / koça / yapay zekâya vermek için okunur metin özeti (şifresiz). */
+function summaryText() {
+  const p = program();
+  const week = data.position.week;
+  const blk = blockFor(week);
+  const L = [];
+  const day = (iso) => new Date(iso).toISOString().slice(0, 10);
+  const setTxt = (x) => `${x.weight == null ? '?' : fmtKg(x.weight)}×${x.reps}${x.rpe != null ? ` @RPE ${fmtKg(x.rpe)}` : ''}${x.kind === 'top' ? ' (top)' : ''}`;
+  L.push('# Powerbuilding programım ve güncel durumum', '');
+  L.push(`Tarih: ${day(new Date().toISOString())}`);
+  L.push(`Şu an: Hafta ${week}/${CYCLE_WEEKS} · ${blk.deload ? 'hafif hafta' : blk.label} · sıradaki: ${dayTitle()}`);
+  const bws = bw.normalize(data.bodyweight || []);
+  if (bws.length) {
+    const avg = bw.movingAverage(data.bodyweight);
+    L.push(`Vücut ağırlığı: ${fmtKg(bws[bws.length - 1].kg)} kg (${bws[bws.length - 1].date}), 7 gün ort. ${fmtKg(round2(avg[avg.length - 1].avg))} kg`);
+  }
+  L.push('', '## Ben', '- Deneyimli, uzun aradan sonra dönüş (bench eskiden 100 kg). Kalori açığındayım.',
+    '- Tenisçi dirseği geçmişi; iki el bileğinin üstü hassas, bileği aşağı bükme (fleksiyon) esnemesi yapamıyorum.',
+    '- Haftada 4 gün. RPE = 10 − kalan tekrar (RPE 8 = 2 tekrar kaldı).');
+  L.push('', '## Güncel güç (tahmini 1RM, e1RM)');
+  for (const m of uniqueExercises(p).filter((x) => x.type === 'main')) {
+    const e1 = mainStateFor(m)?.lastE1rm;
+    L.push(`- ${m.name}: ${e1 ? `${fmtKg(Math.round(e1 * 10) / 10)} kg` : 'yok'}`);
+  }
+  L.push('', '## Kurallar (uygulamanın yaptığı)',
+    '- 9 haftalık döngü: H1–4 top set 1×5 @RPE 8 + 3×5 geri set (~RPE 6,5–8); H5–8 top 1×3 @RPE 8 + 3×4 geri; H9 hafif hafta (2×4, e1RM\'nin %72\'si).',
+    '- Ana harekette top set sonucuna göre gelecek hafta: hedefte +2,5 kg, çok kolaysa daha fazla (eski güce dönerken artışlar iki katı), zorsa aynı ya da −%2,5, tükeniş/form bozulmasında −%5.',
+    '- Geri setler o günün top set performansından (RPE tablosu) hesaplanır.',
+    '- Set içinde: RPE hedef aralığın üstündeyse her 0,5 RPE için −%2, altındaysa +%2 (Helms 2018).',
+    '- Yardımcılar: çift ilerleme (aralığın üstüne ulaşınca ağırlık artar), karar ilk sete göre.',
+    '- Gün 4 deadlift = o haftanın Gün 2 top setinin bir yüzdesi; yüzde ilk setin RPE\'sine göre ayarlanır.',
+    '- Dirsek ağrısı 3/10 üstündeyse artış yok.');
+  L.push('', '## Program ve sıradaki planlanan ağırlıklar');
+  p.days.forEach((d) => {
+    L.push('', `### ${d.name}`);
+    for (const ex of d.exercises) {
+      if (ex.minWeek && week < ex.minWeek) { L.push(`- ${ex.name}: ${ex.minWeek}. haftadan itibaren`); continue; }
+      let plan; try { plan = planFor(ex, week); } catch { plan = null; }
+      const pres = plan ? prescription(ex, plan) : '';
+      let w = '';
+      if (plan && ex.type === 'main' && plan.topWeight != null) {
+        w = plan.deload ? `${fmtKg(plan.topWeight)} kg` : `top ${fmtKg(plan.topWeight)} kg, geri ${fmtKg(plan.sets[1]?.weight)} kg`;
+      } else if (plan?.sets?.[0]?.weight != null) w = `${fmtKg(plan.sets[0].weight)} kg × ${plan.sets[0].reps}`;
+      else if (plan) w = 'ağırlık henüz girilmedi';
+      L.push(`- ${ex.name}: ${pres}${w ? ` → **${w}**` : ''}`);
+    }
+  });
+  const since = Date.now() - 42 * 864e5;
+  const recent = (data.sessions || []).filter((x) => new Date(x.date).getTime() >= since).sort((a, b) => new Date(a.date) - new Date(b.date));
+  L.push('', `## Son 6 hafta yaptıklarım (${recent.length} antrenman)`);
+  for (const ss of recent) {
+    L.push('', `### ${day(ss.date)} · Hafta ${ss.week} · ${ss.dayName || ''}`);
+    for (const e of ss.exercises || []) {
+      const sets = (e.sets || []).filter((x) => x.kind !== 'warmup');
+      L.push(`- ${e.name}: ${sets.length ? sets.map(setTxt).join(', ') : 'yapılmadı'}${e.elbowPain ? ` · dirsek ağrısı ${e.elbowPain}/10` : ''}`);
+    }
+  }
+  return L.join('\n');
+}
+
+function exportSummary() {
+  const txt = summaryText();
+  try { navigator.clipboard?.writeText(txt)?.catch?.(() => {}); } catch { /* panoya kopyalanamadıysa dosya yine iner */ }
+  const blob = new Blob([txt], { type: 'text/markdown;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `program-ve-durum-${new Date().toISOString().slice(0, 10)}.md`;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  toast('Özet indirildi (destekleniyorsa panoya da kopyalandı)');
 }
 
 /** RPE → düz Türkçe: "3 tekrar kalsın". Aralık [alt, üst] → "1–2 tekrar kalsın". */
@@ -1144,6 +1217,8 @@ function renderSettings() {
     <h2>Yedekleme (dosya)</h2>
     <p class="muted small">Veriler yalnızca bu tarayıcıda saklanır. Düzenli olarak yedek al.</p>
     <button class="btn" data-action="export">JSON yedeği indir</button>
+    <button class="btn" data-action="summary">Paylaşmak için özet indir (okunur metin)</button>
+    <p class="muted small">Özet; programı, bu haftanın ağırlıklarını ve son 6 haftayı düz metin olarak verir (koça, başka uygulamaya ya da yapay zekâya atmak için). <b>Şifresizdir</b>, kime attığına dikkat et.</p>
     <label class="btn file">JSON yedeği yükle<input type="file" accept="application/json,.json" data-action="import" hidden></label>
   </section>
 
@@ -1845,6 +1920,7 @@ app.addEventListener('click', (ev) => {
     }
     case 'dismiss-stall': { const st = data.exState[btn.dataset.id]; if (st) setEx(btn.dataset.id, { ...st, stallCount: 0 }); mark('progress'); persist(); render(); return; }
     case 'export': store.exportJson({ ...data }); return;
+    case 'summary': exportSummary(); return;
     case 'save-program': {
       let p;
       try { p = JSON.parse(document.getElementById('program-json').value); } catch (e) { alert(`JSON hatası: ${e.message}`); return; }
