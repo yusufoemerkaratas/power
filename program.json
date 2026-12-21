@@ -224,20 +224,6 @@
           }
         },
         {
-          "id": "bss",
-          "name": "Bulgarian split squat",
-          "type": "double",
-          "sets": 3,
-          "repMin": 8,
-          "repMax": 10,
-          "rpe": [
-            8,
-            8
-          ],
-          "equipment": "dumbbell",
-          "note": "Her bacak."
-        },
-        {
           "id": "db_ohp",
           "name": "Oturarak dumbbell omuz press",
           "type": "double",
