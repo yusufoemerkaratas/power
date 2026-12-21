@@ -365,6 +365,21 @@
           "elbow": true
         },
         {
+          "id": "rear_delt_fly",
+          "name": "Reverse pec deck (arka omuz)",
+          "type": "double",
+          "sets": 3,
+          "repMin": 12,
+          "repMax": 20,
+          "rpe": [
+            8,
+            9
+          ],
+          "equipment": "machine",
+          "increment": 2.5,
+          "note": "Pec deck makinesine ters otur, kollar hafif bükük, iki yana aç. Hafif ağırlık, sıkıştırarak."
+        },
+        {
           "id": "lying_leg_curl",
           "name": "Yatarak leg curl",
           "type": "double",
