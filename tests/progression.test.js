@@ -12,7 +12,7 @@ test('Blok tablosu', () => {
   assert.equal(blockFor(1).topRpe, 8); // 1–2. hafta da 2 tekrar kalsın
   assert.equal(blockFor(2).key, 'A1');
   assert.equal(blockFor(3).topRpe, 8);
-  assert.equal(blockFor(5).topReps, 3);
+  assert.equal(blockFor(5).topReps, 4);
   assert.equal(blockFor(8).key, 'B');
   assert.ok(blockFor(9).deload);
 });
@@ -41,7 +41,7 @@ test('Geri set düşüş oranları (RPE tablosundan)', () => {
   const r = (w) => Math.round(backoffDropFor(blockFor(w)) * 1000) / 10;
   assert.equal(r(1), 4.6);  // A1 (= A2)
   assert.equal(r(3), 4.6);  // A2
-  assert.equal(r(5), 7.4);  // B
+  assert.equal(r(5), 4.5);  // B (4 @ 6,5 / 4 @ 8)
   assert.ok(backoffDropFor(blockFor(5), true) > backoffDropFor(blockFor(5)));
 });
 
@@ -126,14 +126,14 @@ test('Aynı blokta sonraki hafta kayıtlı ağırlığı kullanır', () => {
   assert.match(plan.reason, /büyük artış/);
 });
 
-test('Blok geçişi (4→5): e1RM üzerinden 3 @ RPE 8', () => {
+test('Blok geçişi (4→5): e1RM üzerinden 4 @ RPE 8', () => {
   const r = progressMain('squat', { forWeek: 4, weight: 120, lastE1rm: 140, e1Recent: [], stallCount: 0 }, 4,
     { top: { weight: 120, reps: 5, rpe: 8 }, backoffs: [] }, S);
-  // e1RM = 120 / 0.811 = 147.96 ; 3 @ 8 = %86,3 → 127.69 → 127,5
+  // e1RM = 120 / 0.811 = 147.96 ; 4 @ 8 = %83,7 → 123.84 → 122,5
   assert.equal(Math.round(r.state.lastE1rm), 148);
   const plan = planMain('squat', r.state, 5, S);
-  assert.equal(plan.topWeight, 127.5);
-  assert.equal(plan.sets[0].reps, 3);
+  assert.equal(plan.topWeight, 122.5);
+  assert.equal(plan.sets[0].reps, 4);
   assert.equal(plan.sets[1].reps, 4);
   assert.match(plan.reason, /Blok değişimi/);
 });
@@ -160,16 +160,16 @@ test('Hafif hafta ve yeni döngü', () => {
 
 test('Durma sinyali: 2 hafta üst üste ilerleme yok', () => {
   let st = { forWeek: 5, weight: 120, lastE1rm: 140, stallCount: 0 };
-  let r = progressMain('squat', st, 5, { top: { weight: 120, reps: 3, rpe: 9 } }, S);
+  let r = progressMain('squat', st, 5, { top: { weight: 120, reps: 4, rpe: 9 } }, S);
   assert.equal(r.stalled, false);
   assert.equal(r.state.stallCount, 1);
-  r = progressMain('squat', r.state, 6, { top: { weight: 120, reps: 3, rpe: 9 } }, S);
+  r = progressMain('squat', r.state, 6, { top: { weight: 120, reps: 4, rpe: 9 } }, S);
   assert.equal(r.stalled, true);
-  r = progressMain('squat', r.state, 7, { top: { weight: 120, reps: 3, rpe: 8 } }, S);
+  r = progressMain('squat', r.state, 7, { top: { weight: 120, reps: 4, rpe: 8 } }, S);
   assert.equal(r.stalled, false);
   assert.equal(r.state.stallCount, 0);
   // Blok değişince sayaç sıfırlanır
-  const x = progressMain('squat', { forWeek: 4, weight: 100, lastE1rm: 120, stallCount: 1 }, 5, { top: { weight: 100, reps: 3, rpe: 9 } }, S);
+  const x = progressMain('squat', { forWeek: 4, weight: 100, lastE1rm: 120, stallCount: 1 }, 5, { top: { weight: 100, reps: 4, rpe: 9 } }, S);
   assert.equal(x.state.stallCount, 1);
 });
 
@@ -428,5 +428,5 @@ test('Varyasyondaki daha yüksek güç ana hareketi günceller (asla düşürmez
   // Daha düşük kanıt değiştirmez
   assert.equal(upliftFromVariation('deadlift', st, 150, 2, S).changed, false);
   // Blok değişiminde (2→5) sadece e1RM yükselir, plan zaten e1RM'den hesaplanır
-  assert.equal(planMain('deadlift', { ...r.state, forWeek: 4 }, 5, S).topWeight, roundDown(r.state.lastE1rm * 0.863, 2.5));
+  assert.equal(planMain('deadlift', { ...r.state, forWeek: 4 }, 5, S).topWeight, roundDown(r.state.lastE1rm * 0.837, 2.5));
 });

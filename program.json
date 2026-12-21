@@ -23,19 +23,6 @@
           "rest": 240
         },
         {
-          "id": "leg_press",
-          "name": "Leg press",
-          "type": "double",
-          "sets": 3,
-          "repMin": 8,
-          "repMax": 12,
-          "rpe": [
-            8,
-            9
-          ],
-          "equipment": "machine"
-        },
-        {
           "id": "db_incline",
           "name": "Dumbbell incline press",
           "type": "double",
@@ -77,18 +64,6 @@
           "rest": 90
         },
         {
-          "id": "wrist_ext",
-          "name": "Bilek açma (wrist extension)",
-          "type": "light",
-          "sets": 2,
-          "repMin": 15,
-          "repMax": 15,
-          "equipment": "dumbbell",
-          "increment": 1,
-          "note": "Yavaş, dirsek sağlığı. İlerleme zorunlu değil.",
-          "rest": 60
-        },
-        {
           "id": "curl",
           "name": "Curl",
           "type": "double",
@@ -117,7 +92,8 @@
           "lift": "deadlift",
           "equipment": "barbell",
           "rest": 240,
-          "note": "Geri setlerde strap."
+          "note": "Geri setlerde strap. Strap kullan, karışık tutuş yapma. Geri set 2 (deadlift yorgunluğu yüksek).",
+          "backoffSets": 2
         },
         {
           "id": "cs_row",
@@ -299,27 +275,35 @@
       "name": "Gün 4 – Arka (Hacim)",
       "exercises": [
         {
-          "id": "deadlift_volume",
-          "name": "Deadlift (hacim)",
+          "id": "deadlift_tech",
+          "name": "Deadlift (hafif, teknik)",
           "type": "double",
           "sets": 3,
-          "repMin": 5,
-          "repMax": 5,
+          "repMin": 3,
+          "repMax": 3,
           "rpe": [
-            6,
-            7
+            5,
+            6
           ],
           "equipment": "barbell",
-          "rest": 180,
-          "note": "Strap. O haftanın Gün 2 top set ağırlığının ~%80'i; zorlanırsan oran kendiliğinden düşer.",
-          "from": {
-            "lift": "deadlift",
-            "factor": 1.0
-          },
           "relativeTo": {
             "lift": "deadlift",
-            "pct": 0.8
-          }
+            "pct": 0.75
+          },
+          "note": "O haftanın Gün 2 top setinin ~%75'i. Hızlı ve temiz çek, 4+ tekrar kalsın; yorgunluk yaratmamalı. Strap kullan."
+        },
+        {
+          "id": "leg_press",
+          "name": "Leg press",
+          "type": "double",
+          "sets": 3,
+          "repMin": 8,
+          "repMax": 12,
+          "rpe": [
+            8,
+            9
+          ],
+          "equipment": "machine"
         },
         {
           "id": "pulldown",
@@ -334,20 +318,6 @@
           ],
           "equipment": "cable",
           "note": "5. haftadan sonra barfiks seçeneği.",
-          "elbow": true
-        },
-        {
-          "id": "cable_row",
-          "name": "Kablo row",
-          "type": "double",
-          "sets": 3,
-          "repMin": 8,
-          "repMax": 12,
-          "rpe": [
-            8,
-            9
-          ],
-          "equipment": "cable",
           "elbow": true
         },
         {
@@ -392,20 +362,6 @@
           "equipment": "cable",
           "rest": 90,
           "elbow": true
-        },
-        {
-          "id": "abs_d4",
-          "name": "Ab wheel veya cable crunch",
-          "type": "double",
-          "sets": 3,
-          "repMin": 10,
-          "repMax": 15,
-          "rpe": [
-            8,
-            9
-          ],
-          "equipment": "cable",
-          "rest": 90
         }
       ]
     }

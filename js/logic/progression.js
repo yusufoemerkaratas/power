@@ -29,7 +29,8 @@ const BLOCKS = {
   // → 3–4. hafta ile aynı yoğunluk (2 kalsın). Ağırlık her hafta RPE kuralıyla artar.
   A1: { key: 'A1', label: '5 tekrar · 2 tekrar kalsın', topReps: 5, topRepsMin: 4, topRpe: 8, backoffSets: 3, backoffReps: 5, backoffTarget: 6.5, backoffRpe: '≤8', backoffLeft: 'en az 2' },
   A2: { key: 'A2', label: '5 tekrar · 2 tekrar kalsın', topReps: 5, topRepsMin: 4, topRpe: 8, backoffSets: 3, backoffReps: 5, backoffTarget: 6.5, backoffRpe: '≤8', backoffLeft: 'en az 2' },
-  B:  { key: 'B',  label: '3 tekrar · 2 tekrar kalsın', topReps: 3, topRepsMin: 2, topRpe: 8, backoffSets: 3, backoffReps: 4, backoffTarget: 6.5, backoffRpe: '7–8', backoffLeft: '2–3' },
+  // 5–8. hafta top set 4 tekrar (3 değil): yarışma hedefi yok, 1RM'e özgü pratiğin ek faydası düşük; eklem yükü daha az
+  B:  { key: 'B',  label: '4 tekrar · 2 tekrar kalsın', topReps: 4, topRepsMin: 3, topRpe: 8, backoffSets: 3, backoffReps: 4, backoffTarget: 6.5, backoffRpe: '7–8', backoffLeft: '2–3' },
   // Hafif hafta: tahmini maksimumun %72'si (≈ 4+ tekrar yedek), set sayısı yarıya — gerçekten hafif olsun
   D:  { key: 'D',  label: 'Hafif hafta', deload: true, sets: 2, reps: 4, rpe: 6, pct: 0.72 },
 };

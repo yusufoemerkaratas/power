@@ -36,7 +36,7 @@ tests/                    Birim testleri (node:test)
 
 **Başlangıç:** 5 tekrar yapılabilen ağırlık + "kaç tekrar daha yapabilirdin" (RIR, varsayılan 2) sorulur → 5 @ RPE (10 − RIR) → e1RM. 1. hafta = 5 @ RPE 7. Örn. 70 × 5 rahat (RIR 2) → e1RM 86,3 → 1. hafta 67,5 kg. Ayarlar'dan değiştirilirse ana hareketler yeniden kalibre edilir (yapılmış antrenmanlardan gelen daha yüksek e1RM korunur).
 
-**Bloklar:** H1–2: 5 @ RPE 7 · H3–4: 5 @ RPE 8 · H5–8: top 3 @ RPE 8, geri 3 × 4 · H9: hafif hafta (2 × 4 @ RPE 6, e1RM'den).
+**Bloklar:** H1–4: 5 @ RPE 8 · H5–8: top 4 @ RPE 8, geri 3 × 4 (deadlift'te geri set 2) · H9: hafif hafta (2 × 4 @ RPE 6, e1RM'den).
 Blok değiştiğinde (H3, H5, yeni döngü, elle hafta atlama) ağırlık son top set'in e1RM'inden hesaplanır.
 
 **Top set → gelecek hafta** (fark = gerçek RPE − hedef):
@@ -71,7 +71,8 @@ Ağırlık adımı büyük olan yardımcılarda (ör. 8 kg dumbbell'de −%10 = 
 - **Antrenman içinde (setten sete, Helms ve ark. 2018):** set, hedef RPE aralığının üstünde geldiyse her 0,5 RPE için sıradaki setler %2 hafifler; altında geldiyse %2 ağırlaşır (en fazla %10). Tekrar eksik kalıp ≤1 kaldıysa tükeniş sayılır, eksik her tekrar için ek %4 ve en az bir adım azalır. Ana harekette ilk geri setin aralığı bloğun geri set hedefi −0,5 / +1, sonrakiler +1 RPE.
 - **Bilimsel dayanak (özet):** Pelland ve ark. 2024 (hacim/sıklık), Robinson ve ark. 2024 (tükenişe yakınlık), Helms ve ark. 2018 (RPE ile yükleme). Ana hareketlerde haftada 7–8 doğrudan set ve 2 sıklık; kas başına ~10–16 (kesirli) set; makine/kablo hareketlerinde 1–2 tekrar kalsın.
 - **Hareketi atla:** henüz set girilmemiş harekette "Bu hareketi atla". Atlanan hareket "yapılmadı" sayılır, sonraki sefer aynı ağırlıkla gelir.
-- **Gün 4 deadlift (hacim):** o haftanın Gün 2 top setinin %80'i ile başlar. İlk set 2 kaldıysa oran −2,5 puan, 1–0 kaldıysa −5 puan; 4+ kaldıysa +2,5 puan (%65–90 arası).
+- **Gün 4 deadlift (hafif, teknik):** 3 × 3, o haftanın Gün 2 top setinin %75'i, 4+ tekrar kalsın. İlk set 3 kaldıysa oran −2,5 puan, 2 veya daha az kaldıysa −5 puan (en az %65). Amaç yorgunluk yaratmadan hareketi pratik etmek.
+- **Erken hafif hafta:** bir ana harekette son 2 top set, önceki 4 top setin en iyi tahmini maksimumundan %3+ düşükse ana ekranda "hafif haftayı öne al" önerisi çıkar (tek kötü gün sayılmaz).
 - **Çift ilerlemede çok rahat üst sınır:** ilk set hedeften 2+ RPE kolay ve iki adım sonra bile alt sınır tutuyorsa iki adım artar.
 
 ## Yerelde çalıştırma

@@ -12,9 +12,9 @@ import { deriveKey, encryptJSON, decryptJSON, randomSalt } from './crypto.js';
 import * as bw from './logic/bodyweight.js';
 import { mergeData, sameContent, stamp } from './logic/merge.js';
 import { warmupSets } from './logic/warmup.js';
-import { daysBetween, gapAdjust, upcomingWeeks, projectMain, isNewRecord } from './logic/schedule.js';
+import { daysBetween, gapAdjust, upcomingWeeks, projectMain, isNewRecord, fatigueSignal } from './logic/schedule.js';
 
-export const APP_VERSION = '2026.12.22-3';
+export const APP_VERSION = '2026.12.22-4';
 const RPES = [6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10];
 const LIFT_NAMES = { squat: 'Squat', bench: 'Bench press', deadlift: 'Deadlift' };
 
@@ -118,9 +118,17 @@ function isHidden(ex, pos) {
 }
 
 function basePlan(ex, week) {
-  if (ex.type === 'main') return planMain(ex.lift, mainStateFor(ex), week, S());
+  if (ex.type === 'main') {
+    const mp = planMain(ex.lift, mainStateFor(ex), week, S());
+    // Harekete özel geri set sayısı (ör. deadlift: 2 — yorgunluk maliyeti yüksek)
+    if (!mp.deload && ex.backoffSets != null) {
+      let n = 0;
+      mp.sets = mp.sets.filter((x) => x.kind !== 'backoff' || n++ < ex.backoffSets);
+    }
+    return mp;
+  }
   const plan = planDouble(ex, data.exState[ex.id], week);
-  // Ana hareketin o haftaki top setine bağlı hareket (ör. Gün 4 deadlift'i = Gün 2 top set'inin %85'i)
+  // Ana hareketin o haftaki top setine bağlı hareket (ör. Gün 4 hafif deadlift = Gün 2 top set'inin %75'i)
   if (ex.relativeTo?.lift) {
     const main = uniqueExercises(program()).find((m) => m.type === 'main' && m.lift === ex.relativeTo.lift);
     const mp = main ? planMain(main.lift, mainStateFor(main), week, S()) : null;
@@ -222,12 +230,13 @@ function summaryText() {
     L.push(`- ${m.name}: ${e1 ? `${fmtKg(Math.round(e1 * 10) / 10)} kg` : 'yok'}`);
   }
   L.push('', '## Kurallar (uygulamanın yaptığı)',
-    '- 9 haftalık döngü: H1–4 top set 1×5 @RPE 8 + 3×5 geri set (~RPE 6,5–8); H5–8 top 1×3 @RPE 8 + 3×4 geri; H9 hafif hafta (2×4, e1RM\'nin %72\'si).',
+    '- 9 haftalık döngü: H1–4 top set 1×5 @RPE 8 + 3×5 geri set (~RPE 6,5–8); H5–8 top 1×4 @RPE 8 + 3×4 geri; H9 hafif hafta (2×4, e1RM\'nin %72\'si). Deadlift\'te geri set 2.',
     '- Ana harekette top set sonucuna göre gelecek hafta: hedefte +2,5 kg, çok kolaysa daha fazla (eski güce dönerken artışlar iki katı), zorsa aynı ya da −%2,5, tükeniş/form bozulmasında −%5.',
     '- Geri setler o günün top set performansından (RPE tablosu) hesaplanır.',
     '- Set içinde: RPE hedef aralığın üstündeyse her 0,5 RPE için −%2, altındaysa +%2 (Helms 2018).',
     '- Yardımcılar: çift ilerleme (aralığın üstüne ulaşınca ağırlık artar), karar ilk sete göre.',
-    '- Gün 4 deadlift = o haftanın Gün 2 top setinin bir yüzdesi; yüzde ilk setin RPE\'sine göre ayarlanır.',
+    '- Gün 4 deadlift = hafif teknik çekiş 3×3, o haftanın Gün 2 top setinin ~%75\'i (4+ tekrar kalsın); zor gelirse yüzde düşer.',
+    '- Erken hafif hafta: bir ana harekette son 2 top set önceki en iyinin %3+ altındaysa uyarı.',
     '- Dirsek ağrısı 3/10 üstündeyse artış yok.');
   L.push('', '## Program ve sıradaki planlanan ağırlıklar');
   p.days.forEach((d) => {
@@ -286,7 +295,8 @@ function prescription(ex, plan) {
   if (ex.type === 'main') {
     const b = plan.block;
     if (b.deload) return `Hafif hafta · ${b.sets} × ${b.reps} · ${leftText(b.rpe)}`;
-    return `Top set 1 × ${b.topReps} · ${leftText(b.topRpe)} — sonra geri setler ${b.backoffSets} × ${b.backoffReps} · ${b.backoffLeft} tekrar kalsın (ağırlık top set'e göre ayarlanır)`;
+    const nb = plan.sets.filter((x) => x.kind === 'backoff').length;
+    return `Top set 1 × ${b.topReps} · ${leftText(b.topRpe)} — sonra geri setler ${nb} × ${b.backoffReps} · ${b.backoffLeft} tekrar kalsın (ağırlık top set'e göre ayarlanır)`;
   }
   const reps = ex.repMin === ex.repMax ? `${ex.repMin}` : `${ex.repMin}–${ex.repMax}`;
   const rpe = ex.type === 'light' ? 'hafif, yavaş' : ex.rpe ? leftText(ex.rpe) : '';
@@ -358,6 +368,9 @@ function renderHome() {
   const stalls = program().days.flatMap((d) => d.exercises).filter((e, i, a) => e.type === 'main' && a.findIndex((x) => x.id === e.id) === i)
     .filter((e) => (data.exState[e.id]?.stallCount || 0) >= 2);
   const nb = nextBlockStart(pos.week);
+  const tired = block.deload ? [] : uniqueExercises(program()).filter((e) => e.type === 'main' && !stalls.some((x) => x.id === e.id))
+    .map((e) => ({ e, sig: fatigueSignal(data.sessions, e.lift) }))
+    .filter(({ e, sig }) => sig && data.exState[e.id]?.fatigueDismissed !== sig.id);
 
   const rows = day.exercises.map((ex) => {
     if (isHidden(ex, pos)) return `<li class="dim"><span>${esc(ex.name)}</span><span class="muted">${ex.minWeek}. haftadan sonra</span></li>`;
@@ -404,6 +417,16 @@ function renderHome() {
       ${nb !== 9 && nb !== pos.week + 1 ? `<button class="btn" data-action="jump" data-week="${nb}">Sonraki bloğa geç (Hafta ${nb})</button>` : ''}
       <button class="btn" data-action="jump" data-week="9">Hafif haftaya geç (Hafta 9)</button>
       <button class="btn ghost" data-action="dismiss-stall" data-id="${esc(e.id)}">Devam et</button>
+    </div>
+  </section>`).join('')}
+  ${tired.map(({ e, sig }) => `
+  <section class="card warn" role="status">
+    <h2>⚠ ${esc(e.name)}: yorgunluk birikmiş olabilir</h2>
+    <p>Son 2 antrenmanda top set performansın, önceki haftalardaki en iyi halinin ~%${sig.drop} altında (kabaca aynı ağırlıkta 1 RPE daha zor). Tek kötü gün değil, iki antrenman üst üste.</p>
+    <p class="muted small">Uyku, stres ve beslenme de etkiler. Hafif hafta 1 hafta sürer, sonra yeni döngü başlar; ağırlıklar tahmini maksimumdan yeniden hesaplanır.</p>
+    <div class="row gap wrap">
+      <button class="btn" data-action="jump" data-week="9">Hafif haftayı öne al (Hafta 9)</button>
+      <button class="btn ghost" data-action="dismiss-fatigue" data-id="${esc(e.id)}" data-sig="${sig.id}">Devam et</button>
     </div>
   </section>`).join('')}
   ${d ? '' : '<p class="center"><button class="linkbtn inline" data-action="skip-day">Bu günü atla</button></p>'}`;
@@ -807,7 +830,7 @@ function renderProgram() {
     return `<b>${fmtKg(s0.weight)} kg</b> ${label}${dayIdx < pos.day ? ' <span class="muted">(gelecek hafta)</span>' : ''}`;
   };
   const exLine = (ex) => {
-    if (ex.type === 'main') return 'Top set + 3 geri set (haftaya göre)';
+    if (ex.type === 'main') return `Top set + ${ex.backoffSets ?? 3} geri set (haftaya göre)`;
     const reps = ex.repMin === ex.repMax ? ex.repMin : `${ex.repMin}–${ex.repMax}`;
     const rpe = ex.type === 'light' ? 'hafif' : ex.rpe ? leftText(ex.rpe) : '';
     return `${ex.sets} × ${reps} · ${rpe}`;
@@ -850,7 +873,7 @@ function renderProgram() {
     <p class="muted small">Ana hareketler (squat, bench, deadlift) haftaya göre değişir. Şu an: <b>Hafta ${pos.week}</b>.</p>
     <table class="tbl blocks">
       <tr><th>Hafta</th><th>Top set</th><th>Geri setler</th><th>Zorluk</th></tr>
-      ${[[1, 2, '1 × 5', '3 × 5', '2 tekrar kalsın'], [3, 4, '1 × 5', '3 × 5', '2 tekrar kalsın'], [5, 8, '1 × 3', '3 × 4', '2 tekrar kalsın'], [9, 9, '—', '2 × 4', 'Hafif hafta (4+ kalsın)']]
+      ${[[1, 2, '1 × 5', '3 × 5', '2 tekrar kalsın'], [3, 4, '1 × 5', '3 × 5', '2 tekrar kalsın'], [5, 8, '1 × 4', '3 × 4', '2 tekrar kalsın'], [9, 9, '—', '2 × 4', 'Hafif hafta (4+ kalsın)']]
         .map(([a, b, t, g, r]) => `<tr class="${pos.week >= a && pos.week <= b ? 'cur' : ''}"><td>${a === b ? a : `${a}–${b}`}</td><td>${t}</td><td>${g}</td><td>${r}</td></tr>`).join('')}
     </table>
   </section>
@@ -1918,6 +1941,7 @@ app.addEventListener('click', (ev) => {
       clearMainPlans();
       mark('progress'); persist(); render(); autoSync(); return;
     }
+    case 'dismiss-fatigue': { const id = btn.dataset.id; setEx(id, { ...(data.exState[id] || {}), fatigueDismissed: +btn.dataset.sig }); mark('progress'); persist(); render(); return; }
     case 'dismiss-stall': { const st = data.exState[btn.dataset.id]; if (st) setEx(btn.dataset.id, { ...st, stallCount: 0 }); mark('progress'); persist(); render(); return; }
     case 'export': store.exportJson({ ...data }); return;
     case 'summary': exportSummary(); return;

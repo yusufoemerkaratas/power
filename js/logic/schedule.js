@@ -2,6 +2,7 @@
 
 import { planMain, progressMain, blockFor, nextWeek, CYCLE_WEEKS } from './progression.js';
 import { roundDown, fmtKg } from './rounding.js';
+import { e1rm } from './rpe.js';
 
 const DAY = 86400000;
 
@@ -89,4 +90,27 @@ export function isNewRecord(prevBest, current) {
   if (!(current > 0)) return false;
   if (!(prevBest > 0)) return false; // ilk kayıt rekor sayılmaz
   return current >= prevBest + 0.5;
+}
+
+/**
+ * Erken hafif hafta sinyali: bir ana hareketin SON İKİ top seti, önceki (en fazla 4) top setin en iyi
+ * tahmini maksimumundan (e1RM) %3+ düşükse — kabaca "aynı ağırlıkta 1 RPE daha zor" iki antrenman üst üste.
+ * Tek kötü gün sinyal değildir. Hafif hafta (top set yok) ve RPE girilmeyen setler hesaba katılmaz.
+ * Dönen: null | { id: son antrenmanın id'si, drop: yüzde düşüş (ortalama) }
+ */
+export function fatigueSignal(sessions, lift) {
+  const tops = (sessions || [])
+    .flatMap((ss) => (ss.exercises || [])
+      .filter((e) => e.type === 'main' && e.lift === lift)
+      .map((e) => ({ id: ss.id, date: ss.date, top: (e.sets || []).find((x) => x.kind === 'top') })))
+    .filter((x) => x.top && x.top.weight > 0 && x.top.reps > 0 && x.top.rpe != null)
+    .sort((a, b) => new Date(a.date) - new Date(b.date));
+  if (tops.length < 4) return null;
+  const e1 = (t) => e1rm(t.weight, Math.min(12, t.reps), t.formBreak ? 10 : t.rpe);
+  const last2 = tops.slice(-2);
+  const best = Math.max(...tops.slice(-6, -2).map((x) => e1(x.top)));
+  if (!(best > 0)) return null;
+  const drops = last2.map((x) => (best - e1(x.top)) / best);
+  if (!drops.every((d) => d >= 0.03)) return null;
+  return { id: last2[1].id, drop: Math.round(((drops[0] + drops[1]) / 2) * 100) };
 }
