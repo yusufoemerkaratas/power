@@ -251,6 +251,21 @@
           "equipment": "dumbbell"
         },
         {
+          "id": "pulldown_neutral",
+          "name": "Lat pulldown (nötr tutuş)",
+          "type": "double",
+          "sets": 3,
+          "repMin": 8,
+          "repMax": 12,
+          "rpe": [
+            8,
+            8
+          ],
+          "equipment": "cable",
+          "elbow": true,
+          "note": "Zaman kazanmak için omuz press ile sırayla yapılabilir (süperset)."
+        },
+        {
           "id": "hammer_curl",
           "name": "Hammer curl",
           "type": "double",
